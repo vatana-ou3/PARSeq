@@ -1,0 +1,9 @@
+# model weights and data are not stored in the repo
+*.pt
+*.pth
+*.ckpt
+*.zip
+*.parquet
+data/
+.ipynb_checkpoints/
+__pycache__/
