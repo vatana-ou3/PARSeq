@@ -153,6 +153,7 @@ Counts match the Colab run exactly. Thareah (line-level) is not included.
 | Part 1 (printed only, old code) | printed | — | — (printed test CER 0.322) |
 | Part 2, `PRINTED_RATIO = 0.3` (2026-12-07) | hw + 30% printed | **0.195** (307) | **0.230** (398) |
 | Part 2, `PRINTED_RATIO = 0` | hw only | _pending_ | _pending_ |
+| Run 2: + norm 0.5, ResizePad, 60 ep, EMA, LS 0.1, no-decay groups (see 6b), 2026-12-08 | hw + 30% printed | **0.155** (cluster 0.184, exact 41.0%) | **0.130** (cluster 0.180, exact 48.5%) |
 
 ---
 
@@ -165,6 +166,220 @@ Part 2 run details (`PRINTED_RATIO = 0.3`, 30 epochs, ~2.7 min/epoch on Colab GP
 - The runtime was reset after training, which deleted `/content/best_hw_model.pt` and all variables (`NameError: model is not defined` in the Test cell). The training cell now saves the checkpoint to Google Drive (`MyDrive/khmer_ocr/best_hw_model.pt`), and the Test cell loads it from there with `map_location=device`. You can test without retraining by running every cell except the training cell.
 - Cell 58 had been changed to read `labels.csv` from `raw.githubusercontent.com`. That URL only serves the Git LFS pointer, so it failed with `KeyError: ['text']` and overwrote the local file. Reverted to the local file.
 - LaySopanha's **images are also in Git LFS**, not just `labels.csv`. Cell 57 now runs `apt-get install git-lfs`, `git lfs install`, clone, `git checkout -- .` (restores overwritten files), then `git lfs pull`. Verified on a fresh runtime.
+
+## 6b. Architecture review and run 2 ("cheap fixes"), 2026-12-08
+
+### Comparison with published Khmer handwriting results
+The 0.195 / 0.230 figures are fractions, so they equal **19.5% / 23.0% CER**.
+
+| System | Test set | CER |
+|---|---|---|
+| Ours (run 1) | SoyVitou, 307 | 19.5% (code-point) |
+| CRNN-CTC, [vattanac/khmer-ocr-crnn-ctc](https://huggingface.co/vattanac/khmer-ocr-crnn-ctc) | **same** SoyVitou 307 | 14.4% (cluster-aware, stricter) |
+| TrOCR (Soy et al. 2024) | SoyVitou | 17% |
+| KTRWS / UKTR ([arXiv 2608.30213](https://arxiv.org/html/2608.30213)) | SoyVitou (different 211-image split), KHT | ~6–9% |
+
+- The stronger systems all pretrain on millions of synthetic lines: CRNN used 4M lines in 822 fonts, and KTRWS used ~2.8M. So the gap comes mostly from data, not from the architecture.
+- Rating of the current architecture: **6/10**. The setup is solid: pretrained ViT encoder, separate learning rates, fixed printed share, augmentation, page-level split. Its weak points:
+  - It is not real PARSeq: there is no permutation LM and no refinement pass.
+  - Normalisation did not match PARSeq's pretraining.
+  - Images were stretched to 4:1.
+  - There is no synthetic data.
+  - Decoding is greedy only.
+
+### Image aspect ratios (measured locally)
+| Set | Median w/h | Share wider than 4:1 |
+|---|---|---|
+| SoyVitou train | 2.44 | 13% |
+| SoyVitou test | 3.65 | 42% |
+| LaySopanha | 3.95 | 49% |
+| printed | 2.31 | 0% |
+
+A fixed 64×256 resize therefore stretched most images sideways, up to 4× for square crops.
+
+### Changes in run 2
+| # | Change | Where |
+|---|---|---|
+| 1 | `Normalize(0.5, 0.5)`: the encoder now sees inputs in [-1, 1], as in PARSeq pretraining (was ImageNet mean/std). | cell 63; preview cell un-normalises with 0.5 |
+| 2 | `epochs = 60` (was 30); still OneCycle. | cell 67 |
+| 5 | `ResizePad`: scales to 64 px high keeping the aspect ratio, then pads the right side with white to 256. Only images wider than 4:1 are squeezed. Used for train and val/test. | cell 63 |
+| 7a | **EMA** of the weights (`AveragedModel` + `get_ema_multi_avg_fn(0.999)`, ~1000-step window), updated after every step. Validation and the saved checkpoint use the EMA weights; the keys match `model`, so the Test cell is unchanged. | cells 67, 70 |
+| 7b | Label smoothing 0.1 (`ModelConfig.label_smoothing`, default 0, so Part 1 is unchanged). | cells 31, 66 |
+| 7c | No weight decay on norms, biases, `pos_embed` and `tok_embed`. AdamW now has 4 param groups (encoder/decoder × decay/no-decay); OneCycle `max_lr` is read from the groups. | cell 67 |
+
+### New metrics (Test cell)
+- **CER**: code-point, as before.
+- **Cluster CER**: each Khmer cluster counts as one unit, e.g. `ស្ត្រី`, or `ម្ពុ` in `កម្ពុជា`. A cluster is a base character plus COENG + subscript consonant, plus vowel and diacritic signs (U+17B6–U+17D3, U+17DD). This is comparable to the cluster-aware CER in recent Khmer papers.
+- **Exact match**: the share of images whose whole label is correct.
+- WER was **not** added. Khmer does not put spaces between words; the spaces in these labels separate phrases. A space-split WER would therefore measure phrase accuracy and would not be comparable to English WER. Exact match covers the same idea more clearly for word-level crops.
+
+### Verification
+- Local CPU smoke test (`test_v2.py`, real SoyVitou images), all checks passed:
+  - `ResizePad` output size and padding.
+  - Inputs in [-1, 1].
+  - Every parameter in exactly one optimizer group; no-decay groups have weight decay 0.
+  - Cluster split: `កម្ពុជា` → `ក | ម្ពុ | ជា`.
+  - Metric values on a hand-checked example.
+  - A few training steps, with the EMA weights moving.
+  - The Test cell loading the EMA checkpoint.
+- Expected training time: ~2 h 40 min on a T4.
+
+### Local GPU training (`train_local.py`)
+- Colab ran out of GPU quota, so run 2 trains on the laptop GPU: RTX 3050 Laptop, 4 GB, bf16 autocast.
+- `train_local.py` is Part 2 as a plain script, with the run-2 settings. It reads `khmer_ocr_dataset/` (CSV + PNG).
+  - A script and not a notebook because Windows DataLoader worker processes cannot import classes defined in a notebook.
+  - Resumes from `<out>/last.pt`.
+  - Saves the EMA weights to `<out>/best_hw_model.pt`, with the same keys as the notebook model.
+- Python environment: a venv at `C:\Users\USer\.venvs\khmer-ocr` with torch 2.14.1+cu126 and timm 1.0.31.
+- 20-step smoke test: the whole pipeline runs; peak GPU memory is 1.55 GB at batch 32.
+- **Bug found:** one SoyVitou training label is literally `NA` (`soyvitou_00575.png`).
+  - pandas reads it as a missing value.
+  - In pandas 3, `astype(str)` keeps it as NaN, so the tokenizer crashed in epoch 1.
+  - Fix: `read_csv(..., keep_default_na=False, dtype=str)`.
+  - The Colab notebook loads from Hugging Face datasets, so it is not affected.
+
+### Run 2 results (local RTX 3050, 2026-12-08)
+- Time: ~52 s/epoch, so 60 epochs took ~53 min. That is faster than the Colab T4 (~2.7 min/epoch in run 1).
+- Val CER (EMA weights): 3.15 (ep 1) → 0.95 (ep 3) → 1.06 (ep 7) → 0.39 (ep 13) → 0.20 (ep 19) → 0.14 (ep 30) → best **0.120 at epoch 58**. Exact match on validation was 52%.
+- **EMA lag early on.** Val CER rose during epochs 6–8, around the peak learning rate (OneCycle `pct_start=0.1` puts the peak at epoch 6 of 60).
+  - Checked on 160 val images at epoch 7: raw weights CER 0.595 / exact 16.9%; EMA weights CER 1.039 / exact 4.4%, with runaway outputs.
+  - Cause: the EMA averages ~1000 steps (~3.4 epochs) while the weights are still moving fast.
+  - It recovered once the learning rate dropped. At epoch 50, raw was 0.110 / 47.5% and EMA 0.105 / 48.8%, so EMA ended better.
+  - Possible fix for a later run: EMA warm-up, or validate both and keep the better one.
+- **Test results (best EMA checkpoint):**
+
+| Test set | Run 1 CER | Run 2 CER | Run 2 cluster CER | Run 2 exact match |
+|---|---|---|---|---|
+| SoyVitou (307) | 0.195 | **0.155** (−20% relative) | 0.184 | 41.0% |
+| LaySopanha (398) | 0.230 | **0.130** (−43% relative) | 0.180 | 48.5% |
+
+- LaySopanha gained most. Its images are the widest (49% are wider than 4:1), so not stretching them (ResizePad) probably matters most there. This is a guess: the changes were tested together, not one at a time.
+- Against the CRNN-CTC baseline on the same SoyVitou test set: its cluster CER is 14.4% and ours is 18.4%. The gap shrank, but it is still there, and the CRNN pretrained on 4M synthetic lines. Next step: synthetic pretraining (section 7).
+
+## 6c. Course line dataset `khmer_hw_ocr_v1.0_gold`, 2026-12-08
+
+### The dataset
+- Line-level handwriting from CADT students' notebooks. Only lines where two independent transcriptions matched exactly are kept.
+- Splits are by writer:
+  - train: 1606 lines, 36 writers
+  - val: 194 lines, 6 writers
+  - test: 217 lines, 6 writers
+- Rules (from its README): course use only, never upload it (it is not on GitHub), do not try to identify writers, and **choose the model on val, then score test once**.
+- Measured locally:
+
+| | train | val | test |
+|---|---|---|---|
+| median width : height | 6.5 | 7.8 | 7.4 |
+| p90 width : height | 10.2 | 10.5 | 10.3 |
+| median label length (code points / clusters) | 34 / 19 | 35 / 20 | 37 / 21 |
+| lines longer than MAX_LEN = 80 | 2 | 0 | 0 |
+| characters missing from our 184-char charset | 43 (`•` 19, curly quotes 13, `«»` 6, `°`, `→`, `÷`, `៎`) | 2 (`•`) | 0 |
+| legibility "partly unclear" | 232 | 22 | 31 |
+
+- These are full lines, about 2× wider than our 64×256 (4:1) input, while our old data are words and phrases (median 2.4–3.9).
+
+### Zero-shot baseline
+The run-2 model with no gold training scores **gold val CER 0.525**, cluster CER 0.633, exact match 5.7%. It reads the start of a line reasonably well and falls apart as the squeezed characters merge.
+
+### Fine-tuning setup (`train_local.py --gold ...`)
+- **Start:** the run-2 checkpoint (`--init`), not raw PARSeq. Run 2 already reads Khmer handwriting.
+- **Learning rate:** 0.3× (`--lr-scale 0.3`: encoder 9e-5, decoder 3e-4), OneCycle with 10% warm-up, 40 epochs.
+- **Training mix:** 50% gold lines + 35% old handwriting + 15% printed (`--gold-ratio 0.5`).
+  - The gold set is small (1,571 usable lines), so the old data guards against overfitting to 36 writers.
+  - One epoch sees each gold line about once (98 steps at batch 32).
+- **Dropped 35 gold training lines** (2%): they contain characters outside the vocabulary or exceed 80 characters. The vocabulary was **not** extended, because new tokens would mean new untrained output rows and the test set contains none of those characters. Val keeps its 2 `•` lines, which simply count as errors.
+- **Validation and model choice:** gold val only. With `--gold` the script stops before test; test is scored once at the end with `--test-only` and also broken down by legibility.
+- **Experiment:** input width 256 (as now) vs 512 (`--img-width`).
+  - At 512, a typical 7:1 line is barely squeezed and there are 1,024 patch tokens instead of 512.
+  - The encoder's position embeddings are resampled from 16×32 to 16×64.
+  - Peak GPU memory is 3.0 GB at batch 32, so it fits in 4 GB.
+- **Code change:** the transforms are now built with `make_transforms(size)`. On Windows the DataLoader workers re-import the script, so a changed global image size would not reach them.
+
+### Width experiment (val only)
+
+| Gold val (194 lines) | CER | Cluster CER | Exact match | Time |
+|---|---|---|---|---|
+| Run 2, no gold training | 0.525 | 0.633 | 5.7% | – |
+| A: 40 ep, width 256 (`runs/gold256`, best at ep 35) | 0.341 | 0.417 | 11.3% | 18 s/epoch |
+| **B: 40 ep, width 512** (`runs/gold512`, best at ep 40) | **0.241** | **0.293** | **16.5%** | 47 s/epoch, 3.0 GB |
+
+- **Width 512 wins clearly** (−29% relative to A). Squeezing full lines into 4:1 was the main loss.
+- B started worse: epoch 1 CER 0.67, while the resampled position embeddings adapted and the EMA lagged. It passed A by epoch 10.
+- B was still improving at epoch 40. Decision (with the user): before scoring test, run B's setup for **80 epochs** (`runs/gold512_e80`), then keep whichever of B / B-80 has the better val CER and score test once.
+- B-80 progress: val CER 0.267 (ep 20) → 0.243 (ep 30) → 0.230 (ep 40) → 0.217 (ep 50) → best **0.203 at epoch 57**.
+  - **Paused after epoch 59/80** because the laptop was overheating. It was stopped right after `last.pt` was written.
+  - The checkpoint was verified to load: epoch 59, scheduler step 5782 = 59 × 98, best val CER 0.2029.
+
+### Pausing and resuming (`train_local.py`)
+- `last.pt` holds model, EMA, optimizer, scheduler, epoch and best CER. It is saved after every epoch, and rerunning the same command resumes from it.
+- New: **Ctrl+C once**, or creating `<out>/STOP` for a background run, finishes the current step, then saves the state *including the step within the epoch* and exits.
+  - Rerunning continues from that exact step.
+  - A second Ctrl+C quits at once.
+  - Ctrl+C on Windows also kills the DataLoader workers, so a worker error after a pause request is treated as part of the pause.
+- Checkpoints are now written to `*.tmp` and then renamed, so an interruption mid-save cannot corrupt `last.pt` or `best_hw_model.pt`.
+- Old checkpoints without a `step` field resume at the start of the next epoch.
+- Resumed with the same command: the log shows "resumed after epoch 59, best val CER 0.2029". Epochs 60–80 ran normally; the first epoch after the restart was slower (80 s) because the workers started up again.
+
+### Final model and the one test score
+- B-80, epochs 60–80: val CER stayed between 0.203 and 0.214. The best remains **epoch 57, val CER 0.2029**. Epoch 70 tied it but was not saved, because the save needs a strictly lower CER.
+- **Chosen model:** `runs/gold512_e80/best_hw_model.pt` (val 0.203, better than B's 0.241). The input width is 512, so it must be loaded with `--img-width 512`.
+- **Gold test, scored once** (`--test-only`, 2026-12-08):
+
+| Gold test | Lines | CER | Cluster CER | Exact match |
+|---|---|---|---|---|
+| **All** | 217 | **0.243** | **0.309** | **14.7%** |
+| clear | 186 | 0.242 | 0.307 | 16.7% |
+| partly unclear | 31 | 0.247 | 0.317 | 3.2% |
+
+- Test CER (0.243) is higher than val CER (0.203). The two splits have different writers, and val was used to choose the model, so it is slightly optimistic.
+- Typical errors on test:
+  - **Numbers inside brackets are badly misread**: year ranges such as "(N - M million years)" come out as garbled digits and letters. The old training data has few digit strings and ranges.
+  - Similar-looking consonants: រ read as ក, and ធ read as ឆ.
+  - Missing or merged spaces, and dropped `។`.
+  - Words dropped near the end of long lines.
+### Beam search (added after the test score, chosen on gold val only)
+- `beam_decode` in `train_local.py`, batched:
+  - It keeps the `beam` most likely partial texts per image.
+  - Finished texts are ranked by log-probability / length^`len_alpha`.
+  - Check: `beam=1` reproduces greedy decoding exactly on all 194 val lines.
+- Model `runs/gold512_e80/best_hw_model.pt`, gold val (194 lines):
+
+| Decoding | CER | Cluster CER | Exact match | Mean length (ref 32.9) |
+|---|---|---|---|---|
+| greedy | 0.2029 | 0.2543 | 16.0% | – |
+| beam 3, alpha 0 | 0.1810 | 0.2245 | 19.1% | 32.0 |
+| beam 5, alpha 0 | 0.1802 | 0.2256 | 18.6% | 31.7 |
+| beam 10, alpha 0 | 0.1949 | 0.2396 | 18.6% | 31.0 |
+| beam 3, alpha 1.0 | 0.1733 | 0.2164 | 20.6% | 32.6 |
+| beam 5, alpha 1.0 | 0.1705 | 0.2131 | 20.6% | 32.5 |
+| **beam 10, alpha 1.0** | **0.1683** | **0.2131** | **20.6%** | 32.5 |
+| beam 5, alpha 1.5 | 0.1733 | 0.2142 | 20.1% | 33.1 |
+| beam 5, alpha 2.0 | 0.1772 | 0.2192 | 20.6% | 33.5 |
+
+- **Beam search with alpha 1.0 cuts val CER by 17% relative** (0.203 → 0.168), without retraining.
+- Without length normalisation (alpha 0), wider beams prefer shorter outputs: beam 10 drops to a mean length of 31.0 and gets *worse*. alpha 1.0 matches the reference length best. Larger alpha makes outputs too long.
+- Beam 5 vs 10 differ by 0.002, which is within noise for 194 lines. Beam 10 is chosen because it is cheap: 15 s for 194 lines.
+- **Speed fix:** decoding 32 images × 10 beams at once over-filled the 4 GB GPU (out-of-memory retries made beam 10 take 124 s). `predict` now decodes in chunks of 64 / beam images: same results, 15 s.
+- Usage: `--test-only --beam 10` (`--len-alpha` defaults to 1.0). Validation during training stays greedy.
+- **Gold test re-scored once with beam 10, alpha 1.0** (user's decision, 2026-12-08).
+  - This is a second test evaluation, so report it openly as "settings chosen on val only".
+  - Same model; only the decoding changed.
+
+| Gold test | Greedy CER | **Beam 10 CER** | Beam 10 cluster CER | Exact (greedy / beam) |
+|---|---|---|---|---|
+| All (217) | 0.243 | **0.195** (−20% relative) | 0.255 | 14.7% / 14.7% |
+| clear (186) | 0.242 | **0.194** | 0.255 | 16.7% / 16.7% |
+| partly unclear (31) | 0.247 | **0.196** | 0.256 | 3.2% / 3.2% |
+
+- Results files: `runs/gold512_e80/test_results_greedy.json` and `test_results_beam10.json`.
+- The val gain (−17%) carried over to test (−20%).
+- Exact match did not change: beam search fixes characters inside lines that still contain other errors.
+
+- Ideas for later. These cannot be checked on test again under the dataset rules, only on val:
+  - Synthetic lines with numbers.
+  - Beam search.
+  - Extending the vocabulary with `•` and quotes.
+  - Training on the silver tier if it is released.
 
 ## 7. Next steps
 1. Run Part 2 on a T4 GPU, fill in the results table, run the `PRINTED_RATIO = 0` ablation.

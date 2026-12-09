@@ -2,32 +2,51 @@
 
 A PARSeq-style text recognition model for **Khmer handwriting** (with some English). It is a year-4 Computer Vision course project.
 
-It recognises one cropped word or short phrase per image. It works on cropped words and phrases, not on full pages.
+It recognises one cropped image of text: a word, a phrase, or (after fine-tuning) a full handwritten line. It does not read whole pages.
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1B3uoLB2bekUm5TNg90bh-NBTwLPV5ovF)
 
 ## Results
 
-Character error rate (CER) on the held-out handwriting test sets. Lower is better.
+Character error rate (CER) on held-out test sets. Lower is better. *Cluster CER* counts a whole Khmer cluster (a base consonant with its subscripts and vowel signs, e.g. `ស្ត្រី`) as one unit. It is stricter, and recent Khmer OCR papers use it.
 
-| Test set | Images | CER |
+### Words and phrases (public datasets)
+
+| Run | SoyVitou test (307) | LaySopanha test (398) |
 |---|---|---|
-| SoyVitou | 307 | **0.195** |
-| LaySopanha (unseen pages) | 398 | **0.230** |
+| Run 1: baseline, 30 epochs | 0.195 | 0.230 |
+| **Run 2**: + PARSeq normalisation, aspect-ratio padding, 60 epochs, EMA, label smoothing | **0.155** (cluster 0.184, exact 41.0%) | **0.130** (cluster 0.180, exact 48.5%) |
 
-- Best validation CER: 0.214, at epoch 29 of 30.
-- Training took about 80 minutes on a Colab GPU.
-- Common errors: missing spaces, look-alike consonants (e.g. ត / គ), and a dropped `ៈ`.
+Run 2 trained in 53 minutes on a laptop RTX 3050 (4 GB). For comparison, a CRNN-CTC model pretrained on 4M synthetic lines reaches 14.4% cluster CER on the same SoyVitou test set. Ours is 18.4%.
+
+### Full handwritten lines (course dataset)
+
+Run 2 was fine-tuned on the CV course's line-level dataset, with the input widened to 64×512. This dataset is **not included** in this repo: it is for course use only.
+
+| Gold test (217 lines) | CER | Cluster CER | Exact match |
+|---|---|---|---|
+| Greedy decoding | 0.243 | 0.309 | 14.7% |
+| **Beam search (width 10, length-normalised)** | **0.195** | **0.255** | 14.7% |
+
+The model and the beam settings were chosen on the validation split only. The run-2 model without fine-tuning scores 0.525 CER on the validation lines.
 
 ## Model
 
 | Part | Details |
 |---|---|
-| Encoder | ViT (timm) initialised from **PARSeq-tiny** weights: patch 4×8, dim 192, 12 layers. Positional embeddings resized from 8×16 to 16×32 for **64×256** input. |
+| Encoder | ViT (timm) initialised from **PARSeq-tiny** weights: patch 4×8, dim 192, 12 layers. Positional embeddings resampled for the input size: **64×256** for words/phrases (16×32 patches), **64×512** for full lines (16×64). |
 | Decoder | 1-layer autoregressive transformer decoder with cross-attention to the image features |
 | Tokenizer | character level, 188 tokens (184 characters + BOS/EOS/PAD/UNK) |
-| Size | 6.14 M parameters |
-| Decoding | batched greedy |
+| Size | 6.14 M parameters (6.24 M at 64×512) |
+| Decoding | batched greedy, or batched beam search with length normalisation |
+
+### Training recipe (run 2)
+- Inputs are normalised to [-1, 1], as in PARSeq's pretraining.
+- Images keep their aspect ratio: they are scaled to 64 px high and padded with white on the right.
+- Handwriting-style augmentation: affine, elastic, perspective, stroke width, colour, blur.
+- AdamW with separate learning rates (encoder 3e-4, decoder 1e-3), OneCycle, 60 epochs.
+- No weight decay on norms, biases and embeddings; label smoothing 0.1.
+- An **EMA** of the weights (decay 0.999) is validated and saved.
 
 ## Data
 
@@ -36,12 +55,15 @@ Character error rate (CER) on the held-out handwriting test sets. Lower is bette
 | [SoyVitou/khmer-handwritten-dataset-4.2k](https://huggingface.co/datasets/SoyVitou/khmer-handwritten-dataset-4.2k) | handwriting | train / val / test (its own split) |
 | [LaySopanha/Khmer-Handwritten-Dataset](https://github.com/LaySopanha/Khmer-Handwritten-Dataset) | handwriting | train / val / test, **split by page** (seed 42) |
 | [Kimang18/khmer-hanuman-small-images](https://huggingface.co/datasets/Kimang18/khmer-hanuman-small-images) | printed (Hanuman font) | train only |
+| CV course line dataset (`khmer_hw_ocr_v1.0_gold`, not public) | handwritten lines | line fine-tuning, split by writer |
 
 Training set: 6,669 handwriting images and 3,374 printed images. Validation and test sets contain handwriting only.
 
 ### How the training data is mixed
 
 Printed text is easy for the model, and too much of it would make the model ignore handwriting. A `WeightedRandomSampler` keeps printed images at a **fixed 30% of every batch** (`PRINTED_RATIO = 0.3`). Plain shuffling would set that share by dataset size instead.
+
+For line fine-tuning, gold lines fill 50% of every batch, and the word/phrase data fills the rest.
 
 ### Label cleaning
 
@@ -53,26 +75,43 @@ Printed text is easy for the model, and too much of it would make the model igno
 
 ## How to run
 
+### Colab (notebook)
 1. Open `PARSeqEncoder.ipynb` in Google Colab and select a GPU runtime.
 2. **Runtime → Run all.**
    - Part 1 trains on printed text.
-   - Part 2 trains on handwriting: about 80 minutes for 30 epochs.
+   - Part 2 trains on handwriting with the run-2 recipe: about 2 h 40 min for 60 epochs on a T4.
 3. Allow Google Drive access when asked. The best checkpoint is saved to `MyDrive/khmer_ocr/best_hw_model.pt`, so it survives a runtime reset.
 
 **Testing without retraining:** run every cell except the Part 2 training cell, then run the **Test** cell. It loads the checkpoint from Drive.
 
+The saved cell outputs in the notebook are from run 1. Run-2 results come from `train_local.py`, which uses the same code.
+
 LaySopanha stores its images and labels in Git LFS. The notebook installs `git-lfs` and runs `git lfs pull` for you.
+
+### Local GPU (`train_local.py`)
+Part 2 as a plain script, for a local GPU. It is a script rather than a notebook because Windows DataLoader workers cannot import classes defined in a notebook. It reads the merged dataset made by `dataset/build_dataset.py`.
+
+```bash
+python train_local.py --data <khmer_ocr_dataset dir> --out runs/run2                 # train (run 2)
+python train_local.py --data <dir> --out runs/run2 --test-only --beam 10             # test with beam search
+python train_local.py --data <dir> --gold <line dataset dir> --init runs/run2/best_hw_model.pt \
+    --img-width 512 --epochs 80 --lr-scale 0.3 --out runs/gold512                     # fine-tune on lines
+```
+
+- **Pause and resume:** press Ctrl+C once, or create `<out>/STOP` for a run in the background. The current step finishes, the full state is saved to `last.pt`, and rerunning the same command continues from that exact step. Checkpoints are written atomically.
+- **Gold mode:** with `--gold`, training stops before the test set. You pick the model on val, then score test once with `--test-only`.
 
 ## Repository contents
 
 | Path | What it is |
 |---|---|
 | `PARSeqEncoder.ipynb` | the full notebook: data, model, training, evaluation |
+| `train_local.py` | Part 2 as a script for local GPUs: training, resume, line fine-tuning, beam search |
 | `progress.md` | detailed log of every technical decision, bug fix and result |
-| `dataset/build_dataset.py` | script that merges the three datasets into one zip with the notebook's splits and label cleaning |
+| `dataset/build_dataset.py` | script that merges the three public datasets into one zip with the notebook's splits and label cleaning |
 | `dataset/dataset_readme.md` | README template that goes inside that zip |
 
-The datasets and the trained weights (`*.pt`) are not stored in this repo. The datasets are public and are downloaded by the notebook. The weights are saved to Google Drive.
+The datasets and the trained weights (`*.pt`) are not stored in this repo. The public datasets are downloaded by the notebook. The weights are saved to Google Drive or to `runs/`.
 
 ## References
 
