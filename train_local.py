@@ -8,7 +8,7 @@ cleaned labels, so the checkpoint is interchangeable with the notebook's.
 usage:
   python train_local.py --data C:/Users/USer/khmer_ocr_data/khmer_ocr_dataset --out runs/run2
   python train_local.py ... --max-steps 20 --epochs 1      # quick smoke test
-  python train_local.py ... --test-only                    # score the saved checkpoint
+  python train_local.py ... --test-only                    # score the saved checkpoint (beam 10; --beam 1 = greedy)
   python train_local.py ... --gold <khmer_hw_ocr_v1.0_gold dir> --init runs/run2/best_hw_model.pt --img-width 512 \
       --out runs/gold512 --epochs 40 --lr-scale 0.3       # fine-tune on the course's line dataset
 Rerunning the same command resumes from <out>/last.pt. To pause, press Ctrl+C once (or create the file
@@ -357,7 +357,8 @@ def main():
     ap.add_argument('--init', help='start from this checkpoint (e.g. runs/run2/best_hw_model.pt) instead of PARSeq')
     ap.add_argument('--img-width', type=int, default=IMG_SIZE[1])
     ap.add_argument('--lr-scale', type=float, default=1.0, help='multiplies the encoder/decoder learning rates')
-    ap.add_argument('--beam', type=int, default=1, help='beam width for the test (1 = greedy); validation during training stays greedy')
+    ap.add_argument('--beam', type=int, default=10,
+                    help='beam width for the test; 10 was best on gold val, 1 = greedy. Validation during training stays greedy')
     ap.add_argument('--len-alpha', type=float, default=1.0, help='beam search length normalisation (chosen on gold val: 1.0)')
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)

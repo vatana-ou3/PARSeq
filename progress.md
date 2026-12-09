@@ -393,6 +393,7 @@ The run-2 model with no gold training scores **gold val CER 0.525**, cluster CER
 - Beam search helps on every set (−13% to −19% relative CER).
 - **Cluster CER on SoyVitou is now 12.9% with beam search, below the 14.4% reported for the CRNN-CTC model on the same 307 images.** With greedy decoding it is 15.2%. Before claiming this in the report, check whether the CRNN's 14.4% used a language model.
 - **One model, final numbers (beam 10):** gold lines 0.195, SoyVitou 0.101, LaySopanha 0.079.
+- **Beam 10 is now the default decoding for testing** (`--beam` defaults to 10, `--len-alpha` to 1.0), so a plain `--test-only` reproduces the reported numbers. `--beam 1` gives greedy. Validation during training stays greedy for speed.
 
 - Ideas for later. These cannot be checked on test again under the dataset rules, only on val:
   - Synthetic lines with numbers.

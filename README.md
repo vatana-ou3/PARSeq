@@ -50,7 +50,7 @@ With greedy decoding, the final model scores 0.119 on SoyVitou and 0.091 on LayS
 | Decoder | 1-layer autoregressive transformer decoder with cross-attention to the image features |
 | Tokenizer | character level, 188 tokens (184 characters + BOS/EOS/PAD/UNK) |
 | Size | 6.14 M parameters (6.24 M at 64×512) |
-| Decoding | batched greedy, or batched beam search with length normalisation |
+| Decoding | batched beam search (width 10, length normalisation 1.0) for testing; greedy for validation during training. In `train_local.py` only; the notebook still decodes greedily. |
 
 ### Training recipe (run 2)
 - Inputs are normalised to [-1, 1], as in PARSeq's pretraining.
@@ -105,7 +105,7 @@ Part 2 as a plain script, for a local GPU. It is a script rather than a notebook
 
 ```bash
 python train_local.py --data <khmer_ocr_dataset dir> --out runs/run2                 # train (run 2)
-python train_local.py --data <dir> --out runs/run2 --test-only --beam 10             # test with beam search
+python train_local.py --data <dir> --out runs/run2 --test-only                       # test (beam 10 by default; --beam 1 = greedy)
 python train_local.py --data <dir> --gold <line dataset dir> --init runs/run2/best_hw_model.pt \
     --img-width 512 --epochs 80 --lr-scale 0.3 --out runs/gold512                     # fine-tune on lines
 ```
