@@ -489,6 +489,25 @@ The run-2 model with no gold training scores **gold val CER 0.525**, cluster CER
 - The run was still improving at epoch 80, so more epochs or more synthetic lines may help further.
 - The gold test has not been scored for this model.
 
+## 6e. Using the final model: `predict.py` and a Gradio demo (`app.py`), 2026-12-09
+
+- **Final model:** `runs/gold512_synth/best_hw_model.pt`, input 64×512, beam 10 (length normalisation 1.0). `charset.txt` sits next to the scripts.
+- **`predict.py`:**
+  - Reads one image, a list, or a folder; prints `file<TAB>text`; `--out` saves a CSV (UTF-8 with BOM, so Excel shows Khmer).
+  - Each image must hold one cropped line or word.
+  - Checked on 5 gold *val* lines: the output was close to the labels.
+- **`app.py`** (Gradio 6.33):
+  - Tabs: *Upload or camera* (file, clipboard or webcam) and *Draw* (1024×256 sketchpad).
+  - A beam-width slider (1–10).
+  - Shows the recognised text with a copy button, **the image as the model sees it** (64×512 after aspect-ratio padding), and the decoding time.
+  - Transparent drawings are put on white paper; "crop to the writing" removes empty margins, since the model expects a tight line crop.
+  - About 0.1 s per image on the RTX 3050.
+- **Example images** (`demo_examples/`): 2 SoyVitou and 2 LaySopanha *test* images (public), plus 2 synthetic number lines. **No course-dataset images**, because `--share` makes the app reachable by anyone with the link.
+- **Checks:**
+  - the functions run on all 6 examples, on a transparent drawing and on empty input;
+  - the running server answers HTTP 200;
+  - a call through `gradio_client` (`/read_text`) returns the correct text.
+
 ## 7. Next steps
 1. Run Part 2 on a T4 GPU, fill in the results table, run the `PRINTED_RATIO = 0` ablation.
 2. Look at the error types (subscripts, vowels, word length) in the sample predictions.

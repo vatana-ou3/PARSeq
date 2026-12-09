@@ -154,6 +154,19 @@ python predict.py my_folder/ --out results.csv       # every image in a folder, 
 ```
 By default it uses `runs/gold512_synth/best_hw_model.pt` with beam search (width 10). Weights are not in this repo; train them first, or point `--model` at a checkpoint.
 
+### Web demo (`app.py`, Gradio)
+```bash
+pip install gradio
+python app.py            # opens http://127.0.0.1:7860
+python app.py --share    # also creates a temporary public link (72 h)
+```
+- **Upload or camera:** a photo, a pasted image, or the webcam, plus example images from `demo_examples/`.
+- **Draw:** write a line of Khmer with the mouse or a pen.
+- Shows the recognised text, the image as the model sees it (64×512), and the decoding time.
+- A slider switches between greedy decoding and beam width 10.
+- About 0.1 s per image on a laptop RTX 3050.
+- This repo includes only the synthetic example images. Put your own line images in `demo_examples/` to show more.
+
 ## Repository contents
 
 | Path | What it is |
@@ -161,6 +174,8 @@ By default it uses `runs/gold512_synth/best_hw_model.pt` with beam search (width
 | `PARSeqEncoder.ipynb` | the full notebook: data, model, training, evaluation |
 | `train_local.py` | Part 2 as a script for local GPUs: training, resume, line fine-tuning, synthetic data, beam search |
 | `predict.py` | reads text from your own handwriting images with a trained model |
+| `app.py` | Gradio web demo: upload, webcam or draw, with the model's view of the image |
+| `demo_examples/` | example images for the demo (synthetic lines only) |
 | `make_synth.py` | renders synthetic Khmer line images with exact labels |
 | `charset.txt` | the 184 characters of the model's vocabulary (needed by `predict.py` and `make_synth.py`) |
 | `progress.md` | detailed log of every technical decision, bug fix and result |
