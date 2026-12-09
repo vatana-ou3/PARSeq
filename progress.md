@@ -508,6 +508,81 @@ The run-2 model with no gold training scores **gold val CER 0.525**, cluster CER
   - the running server answers HTTP 200;
   - a call through `gradio_client` (`/read_text`) returns the correct text.
 
+## 6f. Decoder text pretraining (`train_lm.py`), 2026-12-09
+
+### Why
+- The from-scratch decoder looks like the bottleneck:
+  - beam search alone gave −17–20%;
+  - 20k synthetic lines (≈0.6M characters of text) gave −9%;
+  - the remaining errors are often context errors: look-alike consonants, spaces, words dropped near line ends.
+- Khmer spelling is the same in handwriting and print. Text-only training uses **no images**, so it teaches language, not a printed look.
+- Expected gain (estimate before running): ~3–5% relative on gold val (range 0–8%). Gains under ~0.005 CER are noise at 194 lines.
+- Laptop check before starting:
+  - 15.3 GB RAM with 4.5 GB free; GPU idle at 44 °C.
+  - Stopped the Gradio demo (1.6 GB RAM) and closed other heavy apps.
+  - Stage 2 is the same workload as `gold512_synth` (3.0 GB GPU peak, `--workers 2`).
+
+### Plan
+1. **Stage 1, text only:**
+   - Starts from the **run-2 decoder**, not random, so it adds to what already reads Khmer from images.
+   - Data:
+     - Khmer Wikipedia (37M characters), cut between whole clusters into lines of up to 80 characters;
+     - `clean_text` and charset filter;
+     - no line sharing 20 characters of text with gold val/test;
+     - 1% held out.
+   - The image input is the encoder's output for a **blank white image**, so cross-attention sees a realistic "nothing here" input.
+   - **Cross-attention is frozen**, to keep run 2's image link. Embeddings, self-attention, feed-forward and output head are trained.
+   - No label smoothing. Output: `runs/lm/lm_init.pt`, a full model (run-2 encoder + updated decoder).
+   - Checks: (a) next-character accuracy on held-out text rises; (b) the model still reads gold val with images.
+2. **Stage 2:** exactly the `gold512_synth` recipe with `--init runs/lm/lm_init.pt` → `runs/gold512_synth_lm`. It isolates one change.
+3. **Decision:**
+   - Gold val beam 10 ≤ 0.148 (vs 0.153) with no regression above ~0.005 on SoyVitou/LaySopanha → the new model becomes final.
+   - Otherwise, report "no measurable gain" and keep `gold512_synth`.
+   - The gold test is scored only once, at the end.
+
+### Stage 1 run (`runs/lm`)
+- Text: 1,052,229 Wikipedia lines (30.2M characters). 287 lines were dropped for sharing text with gold val/test. 1,041,423 train / 10,519 held out.
+- 0.53M trainable parameters (embeddings, self-attention, feed-forward, output head); encoder and cross-attention frozen.
+- 2 passes = 8,138 steps at batch 256, ~0.05 s/step. Paused once at step 1,740 with the STOP file and resumed correctly.
+- **Check (a), language: passed.** Held-out next-character accuracy rose from 29.2% (run-2 decoder) to 44.5% (step 1,740), 47.1% (pass 1) and **47.3%** (pass 2). It levels off in pass 2, likely the capacity of a 1-layer decoder.
+- **Check (b), image link: failed, more than expected.**
+  - Gold val CER with images (64×256, greedy): run 2 **0.525** → after stage 1 **0.888** (cluster CER 0.633 → 0.941).
+  - Likely cause: during stage 1, cross-attention only ever produced the blank-page output. The layers after it (feed-forward, output head) adapted to that constant, so real image information now arrives in a form they no longer use.
+  - Freezing cross-attention alone does not protect the image link.
+- Options at this point:
+  - (A) run stage 2 and compare early epochs with `gold512_synth` (greedy val 0.414 at epoch 10, 0.264 at epoch 20); stop if it is clearly worse;
+  - (B) redo stage 1 with real image batches mixed in;
+  - (C) stop and keep `gold512_synth`.
+- Chosen (with the user): **A**.
+
+### Stage 2 run (`runs/gold512_synth_lm`), stopped by the early-check rule
+- Same recipe as `gold512_synth`; only `--init runs/lm/lm_init.pt` differs.
+- Val CER, greedy:
+
+| Epoch | 1 | 5 | 10 | 15 | 16 | 17 | 18 | 19 | 20 |
+|---|---|---|---|---|---|---|---|---|---|
+| text-pretrained | 0.837 | 0.729 | 0.505 | 0.370 | 0.344 | 0.324 | 0.316 | 0.293 | 0.293 |
+| `gold512_synth` | 0.666 | 0.559 | 0.414 | 0.324 | 0.324 | 0.300 | 0.293 | 0.275 | 0.264 |
+| gap | 0.171 | 0.170 | 0.091 | 0.046 | 0.020 | 0.024 | 0.023 | 0.018 | **0.029** |
+
+- The gap closed fast until epoch 15, then **stalled at ~0.02–0.03 for five epochs**. Rule (set before the run): stop if worse by more than ~0.02 at epoch 20.
+- Training loss was slightly *lower* than the baseline at most epochs (e.g. 1.276 vs 1.302 at epoch 20), but validation was worse. The extra language knowledge fits the training data without reading unseen handwriting better.
+- **Paused at epoch 20** with the STOP file (state in `last.pt`), so it can be resumed to 80 epochs if wanted.
+- **Conclusion:** text-only pretraining with a blank image gave **no gain**. It damaged the decoder's use of the image (stage-1 check 0.525 → 0.888), and 20 epochs of fine-tuning did not fully repair that.
+  - A better design would keep the image link alive in stage 1 by mixing real image batches with text batches, and/or use a larger decoder that can hold more language knowledge.
+- `gold512_synth` remains the final model.
+
+### Bug found: the mid-epoch pause handler never worked
+- **Symptom:** stopping this run with STOP gave a traceback (`raise KeyboardInterrupt`), no "paused" log line and no mid-epoch save. Exit code 58.
+- **Cause:**
+  - The handler caught `except Exception`, but `KeyboardInterrupt` derives from `BaseException`, not `Exception`. It was never caught, so **Ctrl+C pausing was broken too**.
+  - It had only been compile-checked when added (section 6c). The earlier pause of `gold512_e80` killed the process right after an end-of-epoch save, so it never used this path.
+- **Nothing was lost:** STOP was seen on the first step of epoch 21, after the normal end-of-epoch-20 save.
+- **Fix:** `except (Exception, KeyboardInterrupt)`.
+- **Verified with a real pause:**
+  - A 2×60-step run, STOP created after ~12 s: "paused in epoch 1 after 23/60 steps", no errors.
+  - Rerun: "resumed after epoch 0 + 23 steps", both epochs finished, scheduler at exactly 120/120 steps.
+
 ## 7. Next steps
 1. Run Part 2 on a T4 GPU, fill in the results table, run the `PRINTED_RATIO = 0` ablation.
 2. Look at the error types (subscripts, vowels, word length) in the sample predictions.

@@ -513,7 +513,7 @@ def main():
                 if pause_requested():
                     raise KeyboardInterrupt
                 refs, preds = predict(ema.module, valid_loader, tok, device, ctx)
-            except Exception as e:
+            except (Exception, KeyboardInterrupt) as e:  # KeyboardInterrupt is not an Exception subclass
                 # Ctrl+C also stops the DataLoader workers, so the main process may see a worker error instead
                 if not pause_requested() and not isinstance(e, KeyboardInterrupt):
                     raise

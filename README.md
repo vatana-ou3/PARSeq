@@ -53,6 +53,14 @@ The final model is trained the same way, with **20,000 synthetic Khmer lines** (
 | SoyVitou test: CER / cluster CER | 0.101 / 0.129 | **0.095 / 0.122** |
 | LaySopanha test: CER / cluster CER | 0.079 / 0.113 | **0.071 / 0.104** |
 
+### Tried and not kept: text-only decoder pretraining
+
+We pretrained the decoder on 30M characters of Khmer Wikipedia with a blank image input (`train_lm.py`), then fine-tuned as above.
+- Language modelling improved: next-character accuracy went from 29% to 47%.
+- But the decoder stopped using the image: gold val CER with images went from 0.525 to 0.888.
+- Fine-tuning closed most of that gap but stalled 0.02–0.03 behind the final model (val CER 0.293 vs 0.264 at epoch 20), so the run was stopped.
+- Mixing real image batches into the text pretraining would likely be needed.
+
 On SoyVitou the final model's cluster CER is 12.2%, below the 14.4% of the CRNN-CTC model above. The gold *test* set has not been scored with the final model; the course dataset allows only a few test evaluations.
 
 ## Model
@@ -177,6 +185,7 @@ python app.py --share    # also creates a temporary public link (72 h)
 | `app.py` | Gradio web demo: upload, webcam or draw, with the model's view of the image |
 | `demo_examples/` | example images for the demo (synthetic lines only) |
 | `make_synth.py` | renders synthetic Khmer line images with exact labels |
+| `train_lm.py` | text-only decoder pretraining on Khmer Wikipedia (experiment; did not improve the final model) |
 | `charset.txt` | the 184 characters of the model's vocabulary (needed by `predict.py` and `make_synth.py`) |
 | `progress.md` | detailed log of every technical decision, bug fix and result |
 | `dataset/build_dataset.py` | script that merges the three public datasets into one zip with the notebook's splits and label cleaning |
