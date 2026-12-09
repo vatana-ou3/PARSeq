@@ -375,6 +375,25 @@ The run-2 model with no gold training scores **gold val CER 0.525**, cluster CER
 - The val gain (−17%) carried over to test (−20%).
 - Exact match did not change: beam search fixes characters inside lines that still contain other errors.
 
+### Final model on the word/phrase test sets (2026-12-09)
+- The final line model (`runs/gold512_e80/best_hw_model.pt`, 64×512) was scored on the public SoyVitou and LaySopanha test sets. Run 2 (64×256) was scored the same way for comparison.
+- These sets are not under the gold dataset's test-once rule. Script: `scratchpad/scripts/word_tests.py`; no result files were written.
+
+| Model | Decoding | SoyVitou CER | SoyVitou cluster | SoyVitou exact | LaySopanha CER | LaySopanha cluster | LaySopanha exact |
+|---|---|---|---|---|---|---|---|
+| Run 2 | greedy | 0.155 | 0.184 | 41.0% | 0.130 | 0.180 | 48.5% |
+| Run 2 | beam 10 | 0.133 | 0.158 | 45.3% | 0.105 | 0.147 | 50.8% |
+| Final | greedy | 0.119 | 0.152 | 42.3% | 0.091 | 0.130 | 51.0% |
+| **Final** | **beam 10** | **0.101** | **0.129** | **46.9%** | **0.079** | **0.113** | **52.8%** |
+
+- **The line fine-tuning did not hurt word reading; it improved it**: SoyVitou 0.155 → 0.119 and LaySopanha 0.130 → 0.091 (greedy). Likely reasons, untested one by one:
+  - Width 512 squeezes wide word images less (42–49% of word test images are wider than 4:1).
+  - 80 more epochs, half of them on the word data.
+  - More varied handwriting from 36 more writers.
+- Beam search helps on every set (−13% to −19% relative CER).
+- **Cluster CER on SoyVitou is now 12.9% with beam search, below the 14.4% reported for the CRNN-CTC model on the same 307 images.** With greedy decoding it is 15.2%. Before claiming this in the report, check whether the CRNN's 14.4% used a language model.
+- **One model, final numbers (beam 10):** gold lines 0.195, SoyVitou 0.101, LaySopanha 0.079.
+
 - Ideas for later. These cannot be checked on test again under the dataset rules, only on val:
   - Synthetic lines with numbers.
   - Beam search.

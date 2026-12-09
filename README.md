@@ -30,6 +30,18 @@ Run 2 was fine-tuned on the CV course's line-level dataset, with the input widen
 
 The model and the beam settings were chosen on the validation split only. The run-2 model without fine-tuning scores 0.525 CER on the validation lines.
 
+### Final model on all test sets
+
+The line model also reads words better than run 2. Likely reasons: less squeezing at 64×512, more training, and more writers.
+
+| Final model (64×512, beam 10) | CER | Cluster CER | Exact match |
+|---|---|---|---|
+| Gold lines (217, unseen writers) | 0.195 | 0.255 | 14.7% |
+| SoyVitou words (307) | **0.101** | **0.129** | 46.9% |
+| LaySopanha words (398) | **0.079** | **0.113** | 52.8% |
+
+With greedy decoding, the final model scores 0.119 on SoyVitou and 0.091 on LaySopanha.
+
 ## Model
 
 | Part | Details |
