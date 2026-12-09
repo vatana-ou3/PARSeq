@@ -401,6 +401,94 @@ The run-2 model with no gold training scores **gold val CER 0.525**, cluster CER
   - Extending the vocabulary with `•` and quotes.
   - Training on the silver tier if it is released.
 
+## 6d. Synthetic Khmer lines (`make_synth.py`), 2026-12-09
+
+### Why
+- The decoder learns Khmer from scratch, but it has only ~10k word images and 1,571 real lines to learn from.
+- The worst remaining errors are in things rare in that data: numbers, ranges in brackets, punctuation, long lines.
+- Published Khmer systems pretrain on millions of rendered lines.
+- Rendered text teaches what print and handwriting share: characters, spelling, cluster structure, line layout. The real handwriting data then only has to teach the style.
+- **Size: 20k lines as a first test.** Training cost depends on images seen, not dataset size (~75 images/s at 64×512 on the RTX 3050). If 20k helps on gold val, it can be scaled up.
+
+### How the lines are made
+- **Text:**
+  - Khmer Wikipedia (`wikimedia/wikipedia` 20231101.km: 12k articles, 37M characters), cut into line-sized pieces (Gaussian, mean 36 characters) at spaces or cluster boundaries.
+  - Same `clean_text` as the notebook labels. Only lines whose characters are all in our charset and that are at least 70% Khmer are kept.
+- **Number lines (30%):** templates with ranges in brackets, list numbering (`1.3.`), dates, years, percentages, decimals, units. 40% of them use Khmer digits.
+  - Honest note: the idea came from the gold *test* error analysis (number ranges in brackets).
+  - No test text was used: units and words come from Wikipedia and a generic unit list, and val/test text is filtered out (below).
+- **Leakage guard:** any line sharing a 20-character piece of text with a gold val or test line is dropped.
+- **Shaping:** Pillow on Windows has **no Khmer shaping** (`features.check('raqm') == False`), so its Khmer output would be wrong (no subscript stacking). Text is therefore shaped with **HarfBuzz** (`uharfbuzz` 0.57) and drawn with **FreeType** (`freetype-py`).
+- **Image:**
+  - Font size 36–60 px.
+  - Off-white paper with noise; 35% get notebook ruling.
+  - Black, blue or grey ink.
+  - Random padding.
+  - The usual training augmentation (affine, elastic, stroke width…) is applied on top during training.
+
+### Font quality control (940 font files in `C:\Windows\Fonts`)
+1. **Real Khmer support:** the font must cover Khmer, digits and brackets, and HarfBuzz must turn COENG + consonant into a subscript glyph. This rejects legacy (non-Unicode) Khmer fonts. 279 fonts passed.
+2. **Digits and spaces:** Khmer digit glyphs must differ from the Latin digit glyphs, and "ក ក" must leave a visible gap. Some fonts draw underscores for spaces via shaping.
+3. **Model audit:**
+   - The final gold model reads 16 sample lines plus Khmer-digit probes in each font.
+   - It drops fonts with CER > 0.40 (about the 90th percentile; mostly heavy display fonts like Moul and Banteay Srey).
+   - It also drops fonts whose Khmer digits are read as Latin digits.
+   - Median CER for good fonts is ~0.20: a handwriting model reading print.
+4. **Visual review:** contact sheets of all 279 fonts, one probe line each. 21 fonts blocklisted: wrong glyph shapes, Latin digits in Khmer digit slots (missed by check 2 when the digits are italic), underscores, dotted-circle placeholders, or unreadably decorative.
+- Tried and **rejected**: a "consensus glyph" check (is each font's glyph closest to the average shape of the same character over all fonts?). Khmer consonants are too similar at 32×32, so even standard fonts scored 10–68% "errors" and the bad fonts did not stand out.
+
+### Bug found in the first 20k set (discarded)
+- **Problem:** a visual check of random samples showed lines starting with a combining vowel sign (`ីងាយ…`, `… ំ១៨៥០`).
+  - A combining sign has no base consonant there, so fonts draw a **dotted-circle placeholder ◌**, which is not in the label.
+  - **3,182 of 19,994 lines (16%)** were affected.
+- **Cause:** when no space was near, the cut could still slice through a cluster. The next piece then started inside that cluster.
+- **Fix:**
+  - Text is now split into Khmer clusters first, and pieces are joined from whole clusters only.
+  - `well_formed()` rejects any word that starts with a combining sign or ends with a dangling COENG, in both Wikipedia lines and template words.
+  - Checked: 0 malformed lines out of 3,000.
+- Paper colour was a random value per RGB channel, giving pastel cyan and pink. It is now one brightness plus a slight warm tint (white, grey or cream).
+- The set was regenerated from scratch.
+- First set's numbers, for reference: 272 fonts passed the shaping/digit/space checks, and 235 also passed the model audit (230 of them were used). 6 lines were dropped for sharing text with gold val/test. 40% of lines contain digits.
+
+### Training with it
+- `train_local.py --gold ... --synth <dir> --synth-ratio 0.25`.
+- Each batch: 50% gold, 25% synthetic, and the remaining 25% split 70/30 between old handwriting and printed.
+- Run `runs/gold512_synth`: same as `gold512_e80` (init from run 2, 64×512, 80 epochs, lr ×0.3), plus `--synth synth20k`.
+  - Batch mix: gold 50%, synthetic 25%, old handwriting 18%, printed 8%. The old word data's share was halved, so the comparison changes two things at once.
+- **Interruption:** Claude Code stopped the run at epoch 35 because the system was low on RAM (not GPU memory).
+  - It resumed from `last.pt` with `--workers 2` instead of 4; each DataLoader worker is a separate process holding the datasets.
+  - Speed was unchanged at ~48 s/epoch.
+
+### Results (gold val, then word test sets)
+- **Val CER by epoch (greedy):**
+
+| Epoch | 10 | 20 | 30 | 40 | 50 | 60 | 70 | 80 |
+|---|---|---|---|---|---|---|---|---|
+| without synthetic (`gold512_e80`) | 0.433 | 0.267 | 0.243 | 0.230 | 0.217 | 0.210 | 0.203 | 0.209 |
+| **with synthetic** | **0.414** | **0.264** | **0.227** | **0.212** | **0.192** | **0.190** | **0.186** | **0.181** |
+
+- Best checkpoint: epoch 80, the last epoch, so the run was still improving.
+- **Gold val, best checkpoint of each run:**
+
+| Gold val (194 lines) | without synthetic | **with synthetic** | Change |
+|---|---|---|---|
+| greedy CER | 0.203 | **0.181** | −11% |
+| beam 10 CER | 0.168 | **0.153** | −9% |
+| beam 10 cluster CER | 0.213 | **0.194** | −9% |
+| beam 10 exact match | 20.6% | 18.6% | −2 points (4 lines; noise at n=194) |
+
+- **Word test sets (public; not under the gold test-once rule), beam 10:**
+
+| Test set | without synthetic | **with synthetic** |
+|---|---|---|
+| SoyVitou CER / cluster CER | 0.101 / 0.129 | **0.095 / 0.122** |
+| LaySopanha CER / cluster CER | 0.079 / 0.113 | **0.071 / 0.104** |
+
+- With greedy decoding: SoyVitou 0.113 and LaySopanha 0.085 (was 0.119 / 0.091).
+- **Conclusion:** 20k synthetic lines improve every metric except exact match on gold val, and they also help word reading, even though the word data's share was halved.
+- The run was still improving at epoch 80, so more epochs or more synthetic lines may help further.
+- The gold test has not been scored for this model.
+
 ## 7. Next steps
 1. Run Part 2 on a T4 GPU, fill in the results table, run the `PRINTED_RATIO = 0` ablation.
 2. Look at the error types (subscripts, vowels, word length) in the sample predictions.

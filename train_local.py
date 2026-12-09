@@ -352,8 +352,10 @@ def main():
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--max-steps', type=int, default=0, help='stop each epoch after this many steps (smoke test)')
     ap.add_argument('--test-only', action='store_true')
-    ap.add_argument('--gold', help='khmer_hw_ocr_v1.0_gold dir: train on its lines (mixed with --data), validate on its val')
+    ap.add_argument('--gold', help='khmer_hw_ocr_v1.0_gold dir: train on its lines (mixed with --data and --synth), validate on its val')
     ap.add_argument('--gold-ratio', type=float, default=0.5, help='share of gold lines in each training batch')
+    ap.add_argument('--synth', help='with --gold: synthetic lines from make_synth.py (images/ + labels.csv), mixed into training')
+    ap.add_argument('--synth-ratio', type=float, default=0.25, help='share of synthetic lines in each training batch')
     ap.add_argument('--init', help='start from this checkpoint (e.g. runs/run2/best_hw_model.pt) instead of PARSeq')
     ap.add_argument('--img-width', type=int, default=IMG_SIZE[1])
     ap.add_argument('--lr-scale', type=float, default=1.0, help='multiplies the encoder/decoder learning rates')
@@ -406,7 +408,15 @@ def main():
         for df, _, _ in parts:
             df['file_name'] = [os.path.join(args.data, f) for f in df['file_name']]
         # the old word/phrase data keeps its own hw:printed split and fills the rest of each batch
-        parts = [(gold_train, args.gold_ratio, 'gold')] + [(df, share * (1 - args.gold_ratio), name) for df, share, name in parts]
+        synth_ratio = args.synth_ratio if args.synth else 0.0
+        rest = 1 - args.gold_ratio - synth_ratio
+        parts = [(gold_train, args.gold_ratio, 'gold')] + [(df, share * rest, name) for df, share, name in parts]
+        if args.synth:
+            synth = pd.read_csv(os.path.join(args.synth, 'labels.csv'), encoding='utf-8-sig', keep_default_na=False, dtype=str)
+            synth['file_name'] = [os.path.join(args.synth, f) for f in synth['file_name']]
+            ok = synth['text'].map(lambda t: 0 < len(t) <= MAX_LEN and all(c in tok.str_to_int for c in t))
+            log(f'synthetic lines {ok.sum()} (dropped {(~ok).sum()})')
+            parts.append((synth[ok], synth_ratio, 'synthetic'))
     log(f'input size {img_size}, training mix: ' + ', '.join(f'{name} {share:.0%}' for _, share, name in parts))
 
     collate = Collator(tok.pad_id)

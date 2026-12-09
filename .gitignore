@@ -10,3 +10,4 @@ __pycache__/
 runs/
 khmer_hw_ocr_v1.0_gold/
 *.tmp
+synth*/

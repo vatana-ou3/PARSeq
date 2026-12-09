@@ -30,17 +30,30 @@ Run 2 was fine-tuned on the CV course's line-level dataset, with the input widen
 
 The model and the beam settings were chosen on the validation split only. The run-2 model without fine-tuning scores 0.525 CER on the validation lines.
 
-### Final model on all test sets
+### Line model on all test sets
 
 The line model also reads words better than run 2. Likely reasons: less squeezing at 64×512, more training, and more writers.
 
-| Final model (64×512, beam 10) | CER | Cluster CER | Exact match |
+| Line model (64×512, beam 10) | CER | Cluster CER | Exact match |
 |---|---|---|---|
 | Gold lines (217, unseen writers) | 0.195 | 0.255 | 14.7% |
-| SoyVitou words (307) | **0.101** | **0.129** | 46.9% |
-| LaySopanha words (398) | **0.079** | **0.113** | 52.8% |
+| SoyVitou words (307) | 0.101 | 0.129 | 46.9% |
+| LaySopanha words (398) | 0.079 | 0.113 | 52.8% |
 
-With greedy decoding, the final model scores 0.119 on SoyVitou and 0.091 on LaySopanha.
+With greedy decoding, the line model scores 0.119 on SoyVitou and 0.091 on LaySopanha.
+
+### Final model: + 20k synthetic lines
+
+The final model is trained the same way, with **20,000 synthetic Khmer lines** (`make_synth.py`) in 25% of each batch. These are Wikipedia text and number lines rendered in 227 Khmer fonts. Every score below is on **real handwriting**.
+
+| Beam 10 | Line model | **Final model (+ synthetic)** |
+|---|---|---|
+| Gold val lines (194, unseen writers): CER | 0.168 | **0.153** |
+| Gold val lines: cluster CER | 0.213 | **0.194** |
+| SoyVitou test: CER / cluster CER | 0.101 / 0.129 | **0.095 / 0.122** |
+| LaySopanha test: CER / cluster CER | 0.079 / 0.113 | **0.071 / 0.104** |
+
+On SoyVitou the final model's cluster CER is 12.2%, below the 14.4% of the CRNN-CTC model above. The gold *test* set has not been scored with the final model; the course dataset allows only a few test evaluations.
 
 ## Model
 
@@ -68,6 +81,7 @@ With greedy decoding, the final model scores 0.119 on SoyVitou and 0.091 on LayS
 | [LaySopanha/Khmer-Handwritten-Dataset](https://github.com/LaySopanha/Khmer-Handwritten-Dataset) | handwriting | train / val / test, **split by page** (seed 42) |
 | [Kimang18/khmer-hanuman-small-images](https://huggingface.co/datasets/Kimang18/khmer-hanuman-small-images) | printed (Hanuman font) | train only |
 | CV course line dataset (`khmer_hw_ocr_v1.0_gold`, not public) | handwritten lines | line fine-tuning, split by writer |
+| Synthetic lines from `make_synth.py` ([Khmer Wikipedia](https://huggingface.co/datasets/wikimedia/wikipedia) text, CC BY-SA 4.0) | rendered lines | train only (final model) |
 
 Training set: 6,669 handwriting images and 3,374 printed images. Validation and test sets contain handwriting only.
 
@@ -75,7 +89,17 @@ Training set: 6,669 handwriting images and 3,374 printed images. Validation and 
 
 Printed text is easy for the model, and too much of it would make the model ignore handwriting. A `WeightedRandomSampler` keeps printed images at a **fixed 30% of every batch** (`PRINTED_RATIO = 0.3`). Plain shuffling would set that share by dataset size instead.
 
-For line fine-tuning, gold lines fill 50% of every batch, and the word/phrase data fills the rest.
+For line fine-tuning, gold lines fill 50% of every batch, and the word/phrase data fills the rest. In the final model, synthetic lines take 25% of each batch and the word/phrase data the remaining 25%.
+
+### Synthetic lines (`make_synth.py`)
+- **Text:** Khmer Wikipedia cut into line-sized pieces between whole clusters, plus 30% number lines (ranges in brackets, list numbering, dates, percentages; Arabic and Khmer digits).
+- **Shaping:** with **HarfBuzz** and drawing with **FreeType**, because Pillow on Windows cannot shape Khmer.
+- **Font checks:**
+  - real Khmer OpenType support (COENG becomes a subscript);
+  - real Khmer digits and blank spaces;
+  - an audit by the trained model;
+  - a visual review of every font.
+- **Leakage guard:** no line shares a 20-character piece of text with the course dataset's val/test labels.
 
 ### Label cleaning
 
@@ -110,20 +134,40 @@ python train_local.py --data <dir> --gold <line dataset dir> --init runs/run2/be
     --img-width 512 --epochs 80 --lr-scale 0.3 --out runs/gold512                     # fine-tune on lines
 ```
 
+Synthetic data and the final model:
+```bash
+python make_synth.py --wiki km_wiki.parquet --charset charset.txt --gold <line dataset dir> \
+    --audit-model runs/gold512_e80/best_hw_model.pt --out synth20k --n 20000
+python train_local.py --data <dir> --gold <line dataset dir> --synth synth20k --init runs/run2/best_hw_model.pt \
+    --img-width 512 --epochs 80 --lr-scale 0.3 --out runs/gold512_synth --workers 2
+```
+
 - **Pause and resume:** press Ctrl+C once, or create `<out>/STOP` for a run in the background. The current step finishes, the full state is saved to `last.pt`, and rerunning the same command continues from that exact step. Checkpoints are written atomically.
 - **Gold mode:** with `--gold`, training stops before the test set. You pick the model on val, then score test once with `--test-only`.
+- **Memory:** each DataLoader worker is a separate process holding the datasets. If the PC runs low on RAM, use `--workers 2`; the training speed stays about the same.
+
+### Reading your own handwriting (`predict.py`)
+Each image should contain **one** cropped line, phrase or word, roughly horizontal. Whole pages are not supported.
+```bash
+python predict.py my_line.jpg                        # prints the recognised text
+python predict.py my_folder/ --out results.csv       # every image in a folder, saved to CSV
+```
+By default it uses `runs/gold512_synth/best_hw_model.pt` with beam search (width 10). Weights are not in this repo; train them first, or point `--model` at a checkpoint.
 
 ## Repository contents
 
 | Path | What it is |
 |---|---|
 | `PARSeqEncoder.ipynb` | the full notebook: data, model, training, evaluation |
-| `train_local.py` | Part 2 as a script for local GPUs: training, resume, line fine-tuning, beam search |
+| `train_local.py` | Part 2 as a script for local GPUs: training, resume, line fine-tuning, synthetic data, beam search |
+| `predict.py` | reads text from your own handwriting images with a trained model |
+| `make_synth.py` | renders synthetic Khmer line images with exact labels |
+| `charset.txt` | the 184 characters of the model's vocabulary (needed by `predict.py` and `make_synth.py`) |
 | `progress.md` | detailed log of every technical decision, bug fix and result |
 | `dataset/build_dataset.py` | script that merges the three public datasets into one zip with the notebook's splits and label cleaning |
 | `dataset/dataset_readme.md` | README template that goes inside that zip |
 
-The datasets and the trained weights (`*.pt`) are not stored in this repo. The public datasets are downloaded by the notebook. The weights are saved to Google Drive or to `runs/`.
+The datasets, the synthetic images and the trained weights (`*.pt`) are not stored in this repo. The public datasets are downloaded by the notebook. The weights are saved to Google Drive or to `runs/`.
 
 ## References
 
