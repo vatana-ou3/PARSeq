@@ -2,11 +2,11 @@
 
 Each image should contain ONE cropped line, phrase or word of text (not a whole page), roughly horizontal.
 
-usage:
-  python predict.py my_line.png                      # one image
-  python predict.py photos/                          # every image in a folder
-  python predict.py photos/ --out results.csv        # also save the results
-  python predict.py img.jpg --beam 1                 # greedy decoding (faster, slightly less accurate)
+usage (from the repo root):
+  python src/predict.py my_line.png                      # one image
+  python src/predict.py photos/                          # every image in a folder
+  python src/predict.py photos/ --out results.csv        # also save the results
+  python src/predict.py img.jpg --beam 1                 # greedy decoding (faster, slightly less accurate)
 """
 import argparse, csv, glob, os, sys
 
@@ -15,7 +15,9 @@ from PIL import Image
 
 import train_local as T
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__))  # src/
+ROOT = os.path.dirname(HERE)
+FINAL_MODEL = os.path.join(ROOT, 'model', 'PARSeq', 'runs', 'gold512_synth', 'best_hw_model.pt')
 IMAGE_TYPES = ('.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.webp')
 
 
@@ -32,7 +34,7 @@ def load_model(model_path, charset_path, img_width, device):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('inputs', nargs='+', help='image files and/or folders of images')
-    ap.add_argument('--model', default=os.path.join(HERE, 'runs', 'gold512_synth', 'best_hw_model.pt'))
+    ap.add_argument('--model', default=FINAL_MODEL)
     ap.add_argument('--charset', default=os.path.join(HERE, 'charset.txt'))
     ap.add_argument('--img-width', type=int, default=512, help="the model's input width (512 for the final model)")
     ap.add_argument('--beam', type=int, default=10, help='beam width; 1 = greedy')

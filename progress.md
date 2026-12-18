@@ -1,6 +1,6 @@
 # Khmer Handwriting OCR — Progress
 
-Notebook: `PARSeqEncoder.ipynb` (Colab, https://colab.research.google.com/drive/1B3uoLB2bekUm5TNg90bh-NBTwLPV5ovF)
+Notebook: `PARSeqEncoder.ipynb`, now `model/PARSeq/PARSeq.ipynb` (Colab, https://colab.research.google.com/drive/1B3uoLB2bekUm5TNg90bh-NBTwLPV5ovF)
 Goal: make the PARSeq-style OCR model work well on **Khmer handwriting** (it was trained on printed text only).
 
 ---
@@ -612,6 +612,22 @@ The run-2 model with no gold training scores **gold val CER 0.525**, cluster CER
 | LaySopanha test (398) | 0.071 | 0.104 | 0.230 | 0.515 | 53.5% |
 
 - Files: `runs/gold512_synth/test_results_beam10.json/.csv` (gold), `test_results_public_beam10.json/.csv` (SoyVitou, LaySopanha).
+
+## 6h. Folder restructure (2026-12-18)
+The project folder and the GitHub repo now share one layout (the user's requested structure). Paths in earlier sections are the old ones.
+
+| Old | New |
+|---|---|
+| `PARSeqEncoder.ipynb` | `model/PARSeq/PARSeq.ipynb` |
+| `train_local.py`, `train_lm.py`, `make_synth.py`, `predict.py`, `app.py`, `charset.txt`, `demo_examples/` | `src/` |
+| `runs/` | `model/PARSeq/runs/` |
+| `khmer_hw_ocr_v1.0_gold/khmer_hw_ocr_v1.0_gold/` (nested twice) | `dataset/khmer_hw_ocr_v1.0_gold/` |
+| `C:/Users/USer/khmer_ocr_data/khmer_ocr_dataset`, `.../kmwiki` | `dataset/khmer_ocr_dataset/`, `dataset/kmwiki/` |
+| `synth20k/`, `synth20k.zip` | `dataset/synth20k/`, `dataset/synth20k.zip` |
+
+- New files: `requirements.txt`; `.gitignore` now ignores everything in `dataset/` except `build_dataset.py` and `dataset_readme.md`.
+- Code changes: `predict.py` finds the final model at `<root>/model/PARSeq/runs/gold512_synth/` (`FINAL_MODEL`, also used by `app.py`); usage lines in every script now assume commands are run from the root (`python src/...`).
+- `run.bat` (local only) starts `src/app.py`.
 
 ## 7. Next steps
 1. Run Part 2 on a T4 GPU, fill in the results table, run the `PRINTED_RATIO = 0` ablation.

@@ -46,7 +46,7 @@ WER is on words found by the khmer-nltk segmenter (see 6.1).
   - Words are not separated by spaces; spaces separate phrases.
   - Several consonants look alike (`រ`/`ក`, `ធ`/`ឆ`, `ត`/`គ`), and subscript `ដ` and subscript `ត` look identical.
   - Labelled Khmer handwriting is scarce: about 10k word images and 2k line images were available to us.
-- **Starting point:** the course notebook `PARSeqEncoder.ipynb` trained a PARSeq-style model on **printed** Khmer only (Part 1: test CER 0.322 on printed text, encoder frozen).
+- **Starting point:** the course notebook (`PARSeqEncoder.ipynb`, now `model/PARSeq/PARSeq.ipynb`) trained a PARSeq-style model on **printed** Khmer only (Part 1: test CER 0.322 on printed text, encoder frozen).
 - **Goal:** make it read **handwriting** well, especially from writers it has never seen.
 
 ---
@@ -386,21 +386,25 @@ In rough order of expected value for the effort:
 
 ## 10. How to reproduce and use
 
+All paths are relative to the project root; commands are run from there. See the README for the full folder layout.
+
 | File | Purpose |
 |---|---|
-| `train_local.py` | training and testing (all runs after run 1), pause/resume, line fine-tuning, synthetic mixing, beam search |
-| `make_synth.py` | synthetic line generator |
-| `train_lm.py` | text-only decoder pretraining (the experiment in 8.1) |
-| `predict.py` | read text from your own images: `python predict.py image.jpg` or `python predict.py folder/ --out results.csv` |
-| `app.py` | Gradio web demo: upload, webcam or draw (`python app.py`, add `--share` for a public link) |
-| `charset.txt` | the model's 184-character vocabulary |
+| `src/train_local.py` | training and testing (all runs after run 1), pause/resume, line fine-tuning, synthetic mixing, beam search |
+| `src/make_synth.py` | synthetic line generator |
+| `src/train_lm.py` | text-only decoder pretraining (the experiment in 8.1) |
+| `src/predict.py` | read text from your own images: `python src/predict.py image.jpg` or `python src/predict.py folder/ --out results.csv` |
+| `src/app.py` | Gradio web demo: upload, webcam or draw (`python src/app.py`, add `--share` for a public link) |
+| `src/charset.txt` | the model's 184-character vocabulary |
+| `model/PARSeq/PARSeq.ipynb` | the course notebook (Parts 1 and 2) |
 | `progress.md` | the full decision log with every number |
-| `runs/gold512_synth/best_hw_model.pt` | **the final model** (not on GitHub, 25 MB) |
+| `dataset/` | the datasets (not on GitHub): `khmer_ocr_dataset/`, `khmer_hw_ocr_v1.0_gold/`, `kmwiki/`, `synth20k/` |
+| `model/PARSeq/runs/gold512_synth/best_hw_model.pt` | **the final model** (not on GitHub, 25 MB) |
+| `requirements.txt` | Python packages (install PyTorch with CUDA first) |
 
 Final training command:
 ```
-python train_local.py --data <khmer_ocr_dataset> --gold <khmer_hw_ocr_v1.0_gold> --synth synth20k \
-    --init runs/run2/best_hw_model.pt --img-width 512 --lr-scale 0.3 --epochs 80 --workers 2 --out runs/gold512_synth
+python src/train_local.py --data dataset/khmer_ocr_dataset --gold dataset/khmer_hw_ocr_v1.0_gold --synth dataset/synth20k     --init model/PARSeq/runs/run2/best_hw_model.pt --img-width 512 --lr-scale 0.3 --epochs 80 --workers 2     --out model/PARSeq/runs/gold512_synth
 ```
 
 **Reference:** D. Bautista and R. Atienza, *Scene Text Recognition with Permuted Autoregressive Sequence Models* (PARSeq), ECCV 2022, arXiv:2207.06966.

@@ -3,11 +3,11 @@
 Starts from a trained model (run 2), keeps its encoder and the decoder's cross-attention frozen, and trains the
 rest of the decoder to predict the next character. The image input is the encoder's output for a blank white
 image, so the decoder sees a realistic "nothing here" picture. The result is a full model file with the same keys
-as every other checkpoint, for stage 2:  train_local.py ... --init runs/lm/lm_init.pt
+as every other checkpoint, for stage 2:  train_local.py ... --init model/PARSeq/runs/lm/lm_init.pt
 
-usage:
-  python train_lm.py --wiki km_wiki.parquet --charset charset.txt --gold <gold dir> \
-      --init runs/run2/best_hw_model.pt --out runs/lm
+usage (from the repo root):
+  python src/train_lm.py --wiki dataset/kmwiki/km_wiki.parquet --charset src/charset.txt \
+      --gold dataset/khmer_hw_ocr_v1.0_gold --init model/PARSeq/runs/run2/best_hw_model.pt --out model/PARSeq/runs/lm
 Creating <out>/STOP pauses after the current step (state saved); rerunning the same command continues.
 """
 import argparse, math, os, random, sys, time

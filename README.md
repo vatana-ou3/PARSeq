@@ -130,8 +130,14 @@ For line fine-tuning, gold lines fill 50% of every batch, and the word/phrase da
 
 ## How to run
 
+### Setup
+```bash
+pip install -r requirements.txt    # PyTorch with CUDA: install it first from pytorch.org
+```
+All commands below are run from the repo root. The datasets go in `dataset/` and the trained models in `model/PARSeq/runs/` (both are git-ignored; see [Repository layout](#repository-layout)).
+
 ### Colab (notebook)
-1. Open `PARSeqEncoder.ipynb` in Google Colab and select a GPU runtime.
+1. Open `model/PARSeq/PARSeq.ipynb` in Google Colab and select a GPU runtime.
 2. **Runtime → Run all.**
    - Part 1 trains on printed text.
    - Part 2 trains on handwriting with the run-2 recipe: about 2 h 40 min for 60 epochs on a T4.
@@ -139,71 +145,85 @@ For line fine-tuning, gold lines fill 50% of every batch, and the word/phrase da
 
 **Testing without retraining:** run every cell except the Part 2 training cell, then run the **Test** cell. It loads the checkpoint from Drive.
 
-The saved cell outputs in the notebook are from run 1. Run-2 results come from `train_local.py`, which uses the same code.
+The saved cell outputs in the notebook are from run 1. Run-2 results come from `src/train_local.py`, which uses the same code.
 
 LaySopanha stores its images and labels in Git LFS. The notebook installs `git-lfs` and runs `git lfs pull` for you.
 
-### Local GPU (`train_local.py`)
-Part 2 as a plain script, for a local GPU. It is a script rather than a notebook because Windows DataLoader workers cannot import classes defined in a notebook. It reads the merged dataset made by `dataset/build_dataset.py`.
+### Local GPU (`src/train_local.py`)
+Part 2 as a plain script, for a local GPU. It is a script rather than a notebook because Windows DataLoader workers cannot import classes defined in a notebook. It reads the merged dataset made by `dataset/build_dataset.py` (unzipped to `dataset/khmer_ocr_dataset/`).
 
 ```bash
-python train_local.py --data <khmer_ocr_dataset dir> --out runs/run2                 # train (run 2)
-python train_local.py --data <dir> --out runs/run2 --test-only                       # test (beam 10 by default; --beam 1 = greedy)
-python train_local.py --data <dir> --gold <line dataset dir> --init runs/run2/best_hw_model.pt \
-    --img-width 512 --epochs 80 --lr-scale 0.3 --out runs/gold512                     # fine-tune on lines
+python src/train_local.py --data dataset/khmer_ocr_dataset --out model/PARSeq/runs/run2               # train (run 2)
+python src/train_local.py --data dataset/khmer_ocr_dataset --out model/PARSeq/runs/run2 --test-only   # test (beam 10 by default; --beam 1 = greedy)
+python src/train_local.py --data dataset/khmer_ocr_dataset --gold dataset/khmer_hw_ocr_v1.0_gold \
+    --init model/PARSeq/runs/run2/best_hw_model.pt --img-width 512 --epochs 80 --lr-scale 0.3 \
+    --out model/PARSeq/runs/gold512                                                                  # fine-tune on lines
 ```
 
 Synthetic data and the final model:
 ```bash
-python make_synth.py --wiki km_wiki.parquet --charset charset.txt --gold <line dataset dir> \
-    --audit-model runs/gold512_e80/best_hw_model.pt --out synth20k --n 20000
-python train_local.py --data <dir> --gold <line dataset dir> --synth synth20k --init runs/run2/best_hw_model.pt \
-    --img-width 512 --epochs 80 --lr-scale 0.3 --out runs/gold512_synth --workers 2
+python src/make_synth.py --wiki dataset/kmwiki/km_wiki.parquet --charset src/charset.txt --gold dataset/khmer_hw_ocr_v1.0_gold \
+    --audit-model model/PARSeq/runs/gold512_e80/best_hw_model.pt --out dataset/synth20k --n 20000
+python src/train_local.py --data dataset/khmer_ocr_dataset --gold dataset/khmer_hw_ocr_v1.0_gold --synth dataset/synth20k \
+    --init model/PARSeq/runs/run2/best_hw_model.pt --img-width 512 --epochs 80 --lr-scale 0.3 \
+    --out model/PARSeq/runs/gold512_synth --workers 2
 ```
 
-- **Metrics:** CER, cluster CER, WER and exact match. WER needs `pip install khmer-nltk`, also for training, since it is computed at every validation. `--test-only` also saves the predictions next to the scores (`--results` sets the file name).
+- **Metrics:** CER, cluster CER, WER and exact match. WER uses `khmer-nltk` (in `requirements.txt`), also during training, since it is computed at every validation. `--test-only` also saves the predictions next to the scores (`--results` sets the file name).
 - **Pause and resume:** press Ctrl+C once, or create `<out>/STOP` for a run in the background. The current step finishes, the full state is saved to `last.pt`, and rerunning the same command continues from that exact step. Checkpoints are written atomically.
 - **Gold mode:** with `--gold`, training stops before the test set. You pick the model on val, then score test once with `--test-only`.
 - **Memory:** each DataLoader worker is a separate process holding the datasets. If the PC runs low on RAM, use `--workers 2`; the training speed stays about the same.
 
-### Reading your own handwriting (`predict.py`)
+### Reading your own handwriting (`src/predict.py`)
 Each image should contain **one** cropped line, phrase or word, roughly horizontal. Whole pages are not supported.
 ```bash
-python predict.py my_line.jpg                        # prints the recognised text
-python predict.py my_folder/ --out results.csv       # every image in a folder, saved to CSV
+python src/predict.py my_line.jpg                    # prints the recognised text
+python src/predict.py my_folder/ --out results.csv   # every image in a folder, saved to CSV
 ```
-By default it uses `runs/gold512_synth/best_hw_model.pt` with beam search (width 10). Weights are not in this repo; train them first, or point `--model` at a checkpoint.
+By default it uses `model/PARSeq/runs/gold512_synth/best_hw_model.pt` with beam search (width 10). Weights are not in this repo; train them first, or point `--model` at a checkpoint.
 
-### Web demo (`app.py`, Gradio)
+### Web demo (`src/app.py`, Gradio)
 ```bash
-pip install gradio
-python app.py            # opens http://127.0.0.1:7860
-python app.py --share    # also creates a temporary public link (72 h)
+python src/app.py            # opens http://127.0.0.1:7860
+python src/app.py --share    # also creates a temporary public link (72 h)
 ```
-- **Upload or camera:** a photo, a pasted image, or the webcam, plus example images from `demo_examples/`.
+- **Upload or camera:** a photo, a pasted image, or the webcam, plus example images from `src/demo_examples/`.
 - **Draw:** write a line of Khmer with the mouse or a pen.
 - Shows the recognised text, the image as the model sees it (64×512), and the decoding time.
 - A slider switches between greedy decoding and beam width 10.
 - About 0.1 s per image on a laptop RTX 3050.
-- This repo includes only the synthetic example images. Put your own line images in `demo_examples/` to show more.
+- This repo includes only the synthetic example images. Put your own line images in `src/demo_examples/` to show more.
 
-## Repository contents
+## Repository layout
 
-| Path | What it is |
-|---|---|
-| `PARSeqEncoder.ipynb` | the full notebook: data, model, training, evaluation |
-| `train_local.py` | Part 2 as a script for local GPUs: training, resume, line fine-tuning, synthetic data, beam search |
-| `predict.py` | reads text from your own handwriting images with a trained model |
-| `app.py` | Gradio web demo: upload, webcam or draw, with the model's view of the image |
-| `demo_examples/` | example images for the demo (synthetic lines only) |
-| `make_synth.py` | renders synthetic Khmer line images with exact labels |
-| `train_lm.py` | text-only decoder pretraining on Khmer Wikipedia (experiment; did not improve the final model) |
-| `charset.txt` | the 184 characters of the model's vocabulary (needed by `predict.py` and `make_synth.py`) |
-| `progress.md` | detailed log of every technical decision, bug fix and result |
-| `dataset/build_dataset.py` | script that merges the three public datasets into one zip with the notebook's splits and label cleaning |
-| `dataset/dataset_readme.md` | README template that goes inside that zip |
+```
+├── README.md
+├── requirements.txt
+├── .gitignore
+├── report.md                     full project report: data, architecture, training, results, future work
+├── progress.md                   detailed log of every technical decision, bug fix and result
+├── dataset/
+│   ├── build_dataset.py          merges the three public datasets into one zip with the notebook's splits and label cleaning
+│   ├── dataset_readme.md         README template that goes inside that zip
+│   ├── khmer_ocr_dataset/        (not in git) SoyVitou + LaySopanha + printed, from build_dataset.py
+│   ├── khmer_hw_ocr_v1.0_gold/   (not in git) the course's line dataset: train/ val/ test/
+│   ├── kmwiki/                   (not in git) Khmer Wikipedia text for make_synth.py and train_lm.py
+│   └── synth20k/                 (not in git) 20k synthetic lines from make_synth.py
+├── model/
+│   └── PARSeq/
+│       ├── PARSeq.ipynb          the full notebook: data, model, training, evaluation
+│       └── runs/                 (not in git) one folder per training run: weights, train.log, test results
+└── src/
+    ├── train_local.py            Part 2 as a script for local GPUs: training, resume, line fine-tuning, synthetic data, beam search
+    ├── predict.py                reads text from your own handwriting images with a trained model
+    ├── app.py                    Gradio web demo: upload, webcam or draw, with the model's view of the image
+    ├── make_synth.py             renders synthetic Khmer line images with exact labels
+    ├── train_lm.py               text-only decoder pretraining on Khmer Wikipedia (experiment; did not improve the final model)
+    ├── charset.txt               the 184 characters of the model's vocabulary
+    └── demo_examples/            example images for the demo (synthetic lines only)
+```
 
-The datasets, the synthetic images and the trained weights (`*.pt`) are not stored in this repo. The public datasets are downloaded by the notebook. The weights are saved to Google Drive or to `runs/`.
+The datasets, the synthetic images and the trained weights (`*.pt`) are not stored in this repo. The public datasets are downloaded by the notebook (or `dataset/build_dataset.py`). The course's line dataset is for course use only and is never uploaded.
 
 ## References
 

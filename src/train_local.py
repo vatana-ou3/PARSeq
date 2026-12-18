@@ -1,16 +1,16 @@
-"""Part 2 of PARSeqEncoder.ipynb (Khmer handwriting) as a script, for training on a local GPU.
+"""Part 2 of model/PARSeq/PARSeq.ipynb (Khmer handwriting) as a script, for training on a local GPU.
 
 Same tokenizer, model, augmentation, sampler and training loop as the notebook (run 2 settings:
 PARSeq normalisation, aspect-ratio padding, 60 epochs, EMA, label smoothing, no weight decay on
 norms/biases/embeddings). Data comes from khmer_ocr_dataset.zip, which has the notebook's splits and
 cleaned labels, so the checkpoint is interchangeable with the notebook's.
 
-usage:
-  python train_local.py --data C:/Users/USer/khmer_ocr_data/khmer_ocr_dataset --out runs/run2
-  python train_local.py ... --max-steps 20 --epochs 1      # quick smoke test
-  python train_local.py ... --test-only                    # score the saved checkpoint (beam 10; --beam 1 = greedy)
-  python train_local.py ... --gold <khmer_hw_ocr_v1.0_gold dir> --init runs/run2/best_hw_model.pt --img-width 512 \
-      --out runs/gold512 --epochs 40 --lr-scale 0.3       # fine-tune on the course's line dataset
+usage (from the repo root; runs are kept in model/PARSeq/runs):
+  python src/train_local.py --data dataset/khmer_ocr_dataset --out model/PARSeq/runs/run2
+  python src/train_local.py ... --max-steps 20 --epochs 1      # quick smoke test
+  python src/train_local.py ... --test-only                    # score the saved checkpoint (beam 10; --beam 1 = greedy)
+  python src/train_local.py ... --gold dataset/khmer_hw_ocr_v1.0_gold --init model/PARSeq/runs/run2/best_hw_model.pt \
+      --img-width 512 --out model/PARSeq/runs/gold512 --epochs 40 --lr-scale 0.3   # fine-tune on the course's line dataset
 Rerunning the same command resumes from <out>/last.pt. To pause, press Ctrl+C once (or create the file
 <out>/STOP for a run in the background): the current step finishes, the full state is saved to last.pt,
 and rerunning the same command continues from that exact step. With --gold, training stops before test
@@ -367,7 +367,7 @@ def main():
     ap.add_argument('--gold-ratio', type=float, default=0.5, help='share of gold lines in each training batch')
     ap.add_argument('--synth', help='with --gold: synthetic lines from make_synth.py (images/ + labels.csv), mixed into training')
     ap.add_argument('--synth-ratio', type=float, default=0.25, help='share of synthetic lines in each training batch')
-    ap.add_argument('--init', help='start from this checkpoint (e.g. runs/run2/best_hw_model.pt) instead of PARSeq')
+    ap.add_argument('--init', help='start from this checkpoint (e.g. model/PARSeq/runs/run2/best_hw_model.pt) instead of PARSeq')
     ap.add_argument('--img-width', type=int, default=IMG_SIZE[1])
     ap.add_argument('--lr-scale', type=float, default=1.0, help='multiplies the encoder/decoder learning rates')
     ap.add_argument('--beam', type=int, default=10,

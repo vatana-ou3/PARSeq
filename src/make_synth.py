@@ -5,11 +5,11 @@ Text is shaped with HarfBuzz (correct subscript stacking and vowel placement; Pi
 shaping) and drawn with FreeType. Labels get the same cleaning as the notebook's clean_text. Lines that share
 any 20-character piece of text with the gold val/test sets are dropped, so nothing leaks into evaluation.
 
-usage:
-  python make_synth.py --wiki km_wiki.parquet --charset <khmer_ocr_dataset>/charset.txt --gold <gold dir> \
-      --out C:/Users/USer/khmer_ocr_data/synth20k --n 20000
-  python make_synth.py ... --list-fonts          # only check which fonts shape Khmer correctly
-  add --audit-model runs/gold512_e80/best_hw_model.pt to drop fonts the trained model cannot read at all
+usage (from the repo root):
+  python src/make_synth.py --wiki dataset/kmwiki/km_wiki.parquet --charset src/charset.txt \
+      --gold dataset/khmer_hw_ocr_v1.0_gold --out dataset/synth20k --n 20000
+  python src/make_synth.py ... --list-fonts      # only check which fonts shape Khmer correctly
+  add --audit-model model/PARSeq/runs/gold512_e80/best_hw_model.pt to drop fonts the trained model cannot read at all
   (wrong glyph mappings, unreadable decorative shapes)
 Output: <out>/images/*.png and <out>/labels.csv (file_name, text, source, font).
 """

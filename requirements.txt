@@ -1,0 +1,13 @@
+# PyTorch with CUDA: install torch/torchvision first from https://pytorch.org (tested: torch 2.14.1+cu126)
+torch>=2.4
+torchvision
+timm>=1.0
+jiwer>=3.0
+khmer-nltk>=1.6      # word segmentation for WER
+pandas
+numpy
+pillow
+pyarrow              # reads the Wikipedia parquet (make_synth.py, train_lm.py)
+uharfbuzz>=0.40      # Khmer text shaping (make_synth.py)
+freetype-py          # glyph rendering (make_synth.py)
+gradio>=5.0          # web demo (app.py)

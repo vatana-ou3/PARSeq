@@ -1,13 +1,20 @@
-# model weights and data are not stored in the repo
+# datasets, synthetic images and model weights are not stored in the repo
+dataset/*
+!dataset/build_dataset.py
+!dataset/dataset_readme.md
+runs/
 *.pt
 *.pth
 *.ckpt
 *.zip
 *.parquet
 data/
+khmer_hw_ocr_v1.0_gold/
+synth*/
+*.tmp
+run.bat
+
+# caches
 .ipynb_checkpoints/
 __pycache__/
-runs/
-khmer_hw_ocr_v1.0_gold/
-*.tmp
-synth*/
+.gradio/

@@ -1,8 +1,8 @@
 """Gradio demo: read Khmer handwriting from an uploaded photo, the webcam, or a drawing.
 
 usage:
-  python app.py                 # opens http://127.0.0.1:7860 in the browser
-  python app.py --share         # also prints a temporary public link (72 h) for showing it on another device
+  python src/app.py             # opens http://127.0.0.1:7860 in the browser
+  python src/app.py --share     # also prints a temporary public link (72 h) for showing it on another device
 Each image should hold ONE line, phrase or word of text; whole pages are not supported.
 """
 import argparse, glob, os, time
@@ -13,9 +13,9 @@ import torch
 from PIL import Image
 
 import train_local as T
-from predict import HERE, load_model
+from predict import FINAL_MODEL, HERE, load_model
 
-MODEL = os.path.join(HERE, 'runs', 'gold512_synth', 'best_hw_model.pt')
+MODEL = FINAL_MODEL
 IMG_WIDTH = 512
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 model, tok, eval_tf = load_model(MODEL, os.path.join(HERE, 'charset.txt'), IMG_WIDTH, device)
