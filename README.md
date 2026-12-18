@@ -53,6 +53,17 @@ The final model is trained the same way, with **20,000 synthetic Khmer lines** (
 | SoyVitou test: CER / cluster CER | 0.101 / 0.129 | **0.095 / 0.122** |
 | LaySopanha test: CER / cluster CER | 0.079 / 0.113 | **0.071 / 0.104** |
 
+**Final model on the gold test** (217 lines, 6 writers unseen in training and val), scored once after choosing on val:
+
+| Beam 10 | CER | Cluster CER | WER | Exact match |
+|---|---|---|---|---|
+| Line model | 0.195 | 0.255 | – | 14.7% |
+| **Final model** | **0.168** | **0.224** | **0.413** | **18.4%** |
+
+WER for the final model on the other sets: gold val 0.359, SoyVitou 0.283, LaySopanha 0.230.
+
+**About WER:** Khmer writes no spaces between words (spaces only mark phrases), so references and predictions are first split into words with the [khmer-nltk](https://github.com/VietHoang1512/khmer-nltk) segmenter. The segmenter can split a misspelled word into several pieces, so WER is only comparable to results that use the same segmenter.
+
 ### Tried and not kept: text-only decoder pretraining
 
 We pretrained the decoder on 30M characters of Khmer Wikipedia with a blank image input (`train_lm.py`), then fine-tuned as above.
@@ -61,7 +72,7 @@ We pretrained the decoder on 30M characters of Khmer Wikipedia with a blank imag
 - Fine-tuning closed most of that gap but stalled 0.02–0.03 behind the final model (val CER 0.293 vs 0.264 at epoch 20), so the run was stopped.
 - Mixing real image batches into the text pretraining would likely be needed.
 
-On SoyVitou the final model's cluster CER is 12.2%, below the 14.4% of the CRNN-CTC model above. The gold *test* set has not been scored with the final model; the course dataset allows only a few test evaluations.
+On SoyVitou the final model's cluster CER is 12.2%, below the 14.4% of the CRNN-CTC model above.
 
 ## Model
 
@@ -150,6 +161,7 @@ python train_local.py --data <dir> --gold <line dataset dir> --synth synth20k --
     --img-width 512 --epochs 80 --lr-scale 0.3 --out runs/gold512_synth --workers 2
 ```
 
+- **Metrics:** CER, cluster CER, WER and exact match. WER needs `pip install khmer-nltk`, also for training, since it is computed at every validation. `--test-only` also saves the predictions next to the scores (`--results` sets the file name).
 - **Pause and resume:** press Ctrl+C once, or create `<out>/STOP` for a run in the background. The current step finishes, the full state is saved to `last.pt`, and rerunning the same command continues from that exact step. Checkpoints are written atomically.
 - **Gold mode:** with `--gold`, training stops before the test set. You pick the model on val, then score test once with `--test-only`.
 - **Memory:** each DataLoader worker is a separate process holding the datasets. If the PC runs low on RAM, use `--workers 2`; the training speed stays about the same.

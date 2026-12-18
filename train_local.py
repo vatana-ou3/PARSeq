@@ -298,13 +298,24 @@ def khmer_clusters(text):
     return clusters
 
 
+def khmer_words(text):
+    """Splits text into words with khmer-nltk's segmenter (Khmer writes no spaces between words)."""
+    import logging
+    from khmernltk import word_tokenize  # imported here so training does not need it until a metric is computed
+    logging.getLogger('khmer-nltk').setLevel(logging.WARNING)
+    return [w for w in word_tokenize(text) if w.strip()]
+
+
 def text_metrics(refs, preds):
-    """CER per code point, CER per Khmer cluster and exact-match accuracy."""
-    table = {}  # every cluster -> one private-use character, so CER counts clusters
-    as_clusters = lambda texts: [''.join(table.setdefault(c, chr(0xE000 + len(table))) for c in khmer_clusters(t)) for t in texts]
+    """CER per code point, CER per Khmer cluster, WER on segmented words, WER on spaces and exact-match accuracy."""
+    table = {}  # every cluster or word -> one private-use character, so CER counts clusters (or words)
+    as_units = lambda texts, split: [''.join(table.setdefault(c, chr(0xE000 + len(table))) for c in split(t)) for t in texts]
     return {
         'cer': jiwer.cer(refs, preds),
-        'cluster_cer': jiwer.cer(as_clusters(refs), as_clusters(preds)),
+        'cluster_cer': jiwer.cer(as_units(refs, khmer_clusters), as_units(preds, khmer_clusters)),
+        'wer': jiwer.cer(as_units(refs, khmer_words), as_units(preds, khmer_words)),
+        # Khmer spaces mark phrase breaks, so this counts phrases rather than words; reported for reference only
+        'space_wer': jiwer.cer(as_units(refs, str.split), as_units(preds, str.split)),
         'exact': sum(r == p for r, p in zip(refs, preds)) / len(refs),
     }
 
@@ -361,6 +372,7 @@ def main():
     ap.add_argument('--lr-scale', type=float, default=1.0, help='multiplies the encoder/decoder learning rates')
     ap.add_argument('--beam', type=int, default=10,
                     help='beam width for the test; 10 was best on gold val, 1 = greedy. Validation during training stays greedy')
+    ap.add_argument('--results', default='test_results.json', help='test: file name for the scores (predictions go next to it as .csv)')
     ap.add_argument('--len-alpha', type=float, default=1.0, help='beam search length normalisation (chosen on gold val: 1.0)')
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
@@ -523,7 +535,7 @@ def main():
                 os._exit(0)  # skip waiting on the (already stopped) DataLoader workers
             val = text_metrics(refs, preds)
             msg = (f'epoch {epoch + 1:2d}/{args.epochs}: train loss {total_loss / steps_per_epoch:.4f}, val CER {val["cer"]:.4f}, '
-                   f'cluster CER {val["cluster_cer"]:.4f}, exact {val["exact"]:.1%}, {time.time() - t0:.0f}s')
+                   f'cluster CER {val["cluster_cer"]:.4f}, WER {val["wer"]:.4f}, exact {val["exact"]:.1%}, {time.time() - t0:.0f}s')
             if val['cer'] < best_cer:
                 best_cer = val['cer']
                 save_atomic(ema.module.state_dict(), best_path)  # same keys as the notebook's model
@@ -539,7 +551,7 @@ def main():
 
     # ---- test: each source scored separately (gold: also split by legibility)
     model.load_state_dict(torch.load(best_path, map_location=device))
-    results = {}
+    results, rows = {}, []
     groups = list(test_df.groupby('source'))
     if args.gold:
         groups += [(f'gold, {name}', df) for name, df in test_df.groupby('legibility')]
@@ -547,10 +559,15 @@ def main():
         loader = torch.utils.data.DataLoader(CsvDataset(data_root, df, tok, eval_tf), batch_size=64, **loader_kw)
         refs, preds = predict(model, loader, tok, device, ctx, args.beam, args.len_alpha)
         m = results[source] = {**text_metrics(refs, preds), 'n': len(refs)}
-        log(f'\nTEST {source} ({len(refs)}): CER {m["cer"]:.4f}, cluster CER {m["cluster_cer"]:.4f}, exact {m["exact"]:.1%}')
+        log(f'\nTEST {source} ({len(refs)}): CER {m["cer"]:.4f}, cluster CER {m["cluster_cer"]:.4f}, WER {m["wer"]:.4f} '
+            f'(on spaces {m["space_wer"]:.4f}), exact {m["exact"]:.1%}')
+        if not source.startswith('gold, '):  # the legibility groups repeat the gold rows
+            rows += [{'source': source, 'file_name': f, 'ref': r, 'pred': p} for f, r, p in zip(df['file_name'], refs, preds)]
         for r, p in list(zip(refs, preds))[:10]:
             log('  pred:', p, '\n  ref: ', r)
-    json.dump(results, open(os.path.join(args.out, 'test_results.json'), 'w'), indent=2)
+    json.dump(results, open(os.path.join(args.out, args.results), 'w'), indent=2)
+    # kept so a new metric can be computed later without decoding test again
+    pd.DataFrame(rows).to_csv(os.path.join(args.out, os.path.splitext(args.results)[0] + '.csv'), index=False, encoding='utf-8-sig')
 
 
 if __name__ == '__main__':

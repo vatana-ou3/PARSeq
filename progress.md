@@ -486,8 +486,19 @@ The run-2 model with no gold training scores **gold val CER 0.525**, cluster CER
 
 - With greedy decoding: SoyVitou 0.113 and LaySopanha 0.085 (was 0.119 / 0.091).
 - **Conclusion:** 20k synthetic lines improve every metric except exact match on gold val, and they also help word reading, even though the word data's share was halved.
+- **Gold test, scored once for this final model** (user's decision, 2026-12-09; beam 10 as chosen on val). This is the third gold test evaluation overall; the first two were for `gold512_e80`.
+
+| Gold test (217) | `gold512_e80` beam 10 | **`gold512_synth` beam 10** |
+|---|---|---|
+| CER | 0.195 | **0.168** (−14% relative) |
+| cluster CER | 0.255 | **0.224** |
+| exact match | 14.7% | **18.4%** |
+| clear (186): CER / exact | 0.194 / 16.7% | **0.166 / 20.4%** |
+| partly unclear (31): CER / exact | 0.196 / 3.2% | **0.178 / 6.5%** |
+
+- The results file is `runs/gold512_synth/test_results_beam10.json`. Nothing was changed after seeing this score.
 - The run was still improving at epoch 80, so more epochs or more synthetic lines may help further.
-- The gold test has not been scored for this model.
+- Gold test: scored once afterwards; see below.
 
 ## 6e. Using the final model: `predict.py` and a Gradio demo (`app.py`), 2026-12-09
 
@@ -582,6 +593,25 @@ The run-2 model with no gold training scores **gold val CER 0.525**, cluster CER
 - **Verified with a real pause:**
   - A 2×60-step run, STOP created after ~12 s: "paused in epoch 1 after 23/60 steps", no errors.
   - Rerun: "resumed after epoch 0 + 23 steps", both epochs finished, scheduler at exactly 120/120 steps.
+
+## 6g. WER added as a metric (2026-12-18)
+- **Why:** many OCR papers report WER next to CER.
+- **How:** Khmer has no spaces between words (spaces mark phrases; gold lines average ~2.5 space-separated chunks, ~30% have none). So `text_metrics` in `train_local.py` now segments reference and prediction into words with **khmer-nltk** (`word_tokenize`, whitespace tokens dropped) and computes WER on those (`wer`). Space-split WER is also logged (`space_wer`), for reference only.
+  - Caveat: the segmenter can split a misspelled word into several pieces, so one wrong letter may count as 2 word errors.
+- `--test-only` now also saves the predictions (`<results>.csv`), and `--results` names the output file, so the gold and public test results no longer overwrite each other.
+- **No retraining.** The final model was decoded again with the same settings (beam 10, alpha 1.0) only to add WER; CERs were identical, so the predictions were the same.
+
+| Set | CER | Cluster CER | WER | Space WER | Exact |
+|---|---|---|---|---|---|
+| Gold test (217) | 0.168 | 0.224 | **0.413** | 0.721 | 18.4% |
+| ... clear (186) | 0.166 | 0.222 | 0.408 | 0.709 | 20.4% |
+| ... partly unclear (31) | 0.178 | 0.238 | 0.447 | 0.807 | 6.5% |
+| Gold val (194), beam 10 | 0.153 | 0.194 | 0.359 | 0.655 | 18.6% |
+| Gold val, greedy | 0.181 | 0.232 | 0.421 | 0.697 | 17.0% |
+| SoyVitou test (307) | 0.095 | 0.122 | 0.283 | 0.442 | 48.9% |
+| LaySopanha test (398) | 0.071 | 0.104 | 0.230 | 0.515 | 53.5% |
+
+- Files: `runs/gold512_synth/test_results_beam10.json/.csv` (gold), `test_results_public_beam10.json/.csv` (SoyVitou, LaySopanha).
 
 ## 7. Next steps
 1. Run Part 2 on a T4 GPU, fill in the results table, run the `PRINTED_RATIO = 0` ablation.
