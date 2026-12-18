@@ -333,7 +333,7 @@ We did not check whether the CRNN's 14.4% used a language model, so the comparis
 ### 8.1 Experiments that did not help
 | Experiment | Result | Why |
 |---|---|---|
-| **Text-only decoder pretraining** (`train_lm.py`): decoder trained on 30M characters of Wikipedia with a blank image and cross-attention frozen, then fine-tuned | **Stopped at epoch 20, no gain.** Language improved (next-character accuracy 29% → 47%), but image reading broke (val CER 0.525 → 0.888). Fine-tuning recovered most of it but stalled 0.02–0.03 behind the final model. | With only a blank image to look at, the layers after cross-attention learned to ignore the image. |
+| **Text-only decoder pretraining** (`train_lm.py`, since removed; in git history at commit `217a6e8`): decoder trained on 30M characters of Wikipedia with a blank image and cross-attention frozen, then fine-tuned | **Stopped at epoch 20, no gain.** Language improved (next-character accuracy 29% → 47%), but image reading broke (val CER 0.525 → 0.888). Fine-tuning recovered most of it but stalled 0.02–0.03 behind the final model. | With only a blank image to look at, the layers after cross-attention learned to ignore the image. |
 | 64×256 input for full lines | val CER 0.341 vs 0.241 at 64×512 | Lines are ~7:1, so they were squeezed 2× horizontally. |
 | Beam search without length normalisation | beam 10 worse than beam 5 (0.195 vs 0.180) | Wider beams prefer shorter outputs, dropping characters. |
 | Pixel "consensus" check for bad fonts | rejected | Khmer consonants look too alike at 32×32, so even standard fonts failed it. |
@@ -392,13 +392,12 @@ All paths are relative to the project root; commands are run from there. See the
 |---|---|
 | `src/train_local.py` | training and testing (all runs after run 1), pause/resume, line fine-tuning, synthetic mixing, beam search |
 | `src/make_synth.py` | synthetic line generator |
-| `src/train_lm.py` | text-only decoder pretraining (the experiment in 8.1) |
 | `src/predict.py` | read text from your own images: `python src/predict.py image.jpg` or `python src/predict.py folder/ --out results.csv` |
 | `src/app.py` | Gradio web demo: upload, webcam or draw (`python src/app.py`, add `--share` for a public link) |
 | `src/charset.txt` | the model's 184-character vocabulary |
 | `model/PARSeq/PARSeq.ipynb` | the course notebook (Parts 1 and 2) |
 | `progress.md` | the full decision log with every number |
-| `dataset/` | the datasets (not on GitHub): `khmer_ocr_dataset/`, `khmer_hw_ocr_v1.0_gold/`, `kmwiki/`, `synth20k/` |
+| `dataset/` | the datasets (not on GitHub): `khmer_ocr_dataset/`, `khmer_hw_ocr_v1.0_gold/`, `synth20k/` |
 | `model/PARSeq/runs/gold512_synth/best_hw_model.pt` | **the final model** (not on GitHub, 25 MB) |
 | `requirements.txt` | Python packages (install PyTorch with CUDA first) |
 

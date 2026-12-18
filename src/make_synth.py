@@ -6,7 +6,7 @@ shaping) and drawn with FreeType. Labels get the same cleaning as the notebook's
 any 20-character piece of text with the gold val/test sets are dropped, so nothing leaks into evaluation.
 
 usage (from the repo root):
-  python src/make_synth.py --wiki dataset/kmwiki/km_wiki.parquet --charset src/charset.txt \
+  python src/make_synth.py --wiki km_wiki.parquet --charset src/charset.txt \
       --gold dataset/khmer_hw_ocr_v1.0_gold --out dataset/synth20k --n 20000
   python src/make_synth.py ... --list-fonts      # only check which fonts shape Khmer correctly
   add --audit-model model/PARSeq/runs/gold512_e80/best_hw_model.pt to drop fonts the trained model cannot read at all

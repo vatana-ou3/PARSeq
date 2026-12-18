@@ -66,7 +66,7 @@ WER for the final model on the other sets: gold val 0.359, SoyVitou 0.283, LaySo
 
 ### Tried and not kept: text-only decoder pretraining
 
-We pretrained the decoder on 30M characters of Khmer Wikipedia with a blank image input (`train_lm.py`), then fine-tuned as above.
+We pretrained the decoder on 30M characters of Khmer Wikipedia with a blank image input, then fine-tuned as above. (The script, `train_lm.py`, was removed after this experiment; it is in the git history, commit `217a6e8`.)
 - Language modelling improved: next-character accuracy went from 29% to 47%.
 - But the decoder stopped using the image: gold val CER with images went from 0.525 to 0.888.
 - Fine-tuning closed most of that gap but stalled 0.02–0.03 behind the final model (val CER 0.293 vs 0.264 at epoch 20), so the run was stopped.
@@ -160,9 +160,9 @@ python src/train_local.py --data dataset/khmer_ocr_dataset --gold dataset/khmer_
     --out model/PARSeq/runs/gold512                                                                  # fine-tune on lines
 ```
 
-Synthetic data and the final model:
+Synthetic data and the final model (`km_wiki.parquet` is the Khmer split `20231101.km` of [wikimedia/wikipedia](https://huggingface.co/datasets/wikimedia/wikipedia); download it first, it is not kept in the project):
 ```bash
-python src/make_synth.py --wiki dataset/kmwiki/km_wiki.parquet --charset src/charset.txt --gold dataset/khmer_hw_ocr_v1.0_gold \
+python src/make_synth.py --wiki km_wiki.parquet --charset src/charset.txt --gold dataset/khmer_hw_ocr_v1.0_gold \
     --audit-model model/PARSeq/runs/gold512_e80/best_hw_model.pt --out dataset/synth20k --n 20000
 python src/train_local.py --data dataset/khmer_ocr_dataset --gold dataset/khmer_hw_ocr_v1.0_gold --synth dataset/synth20k \
     --init model/PARSeq/runs/run2/best_hw_model.pt --img-width 512 --epochs 80 --lr-scale 0.3 \
@@ -207,7 +207,6 @@ python src/app.py --share    # also creates a temporary public link (72 h)
 │   ├── dataset_readme.md         README template that goes inside that zip
 │   ├── khmer_ocr_dataset/        (not in git) SoyVitou + LaySopanha + printed, from build_dataset.py
 │   ├── khmer_hw_ocr_v1.0_gold/   (not in git) the course's line dataset: train/ val/ test/
-│   ├── kmwiki/                   (not in git) Khmer Wikipedia text for make_synth.py and train_lm.py
 │   └── synth20k/                 (not in git) 20k synthetic lines from make_synth.py
 ├── model/
 │   └── PARSeq/
@@ -218,7 +217,6 @@ python src/app.py --share    # also creates a temporary public link (72 h)
     ├── predict.py                reads text from your own handwriting images with a trained model
     ├── app.py                    Gradio web demo: upload, webcam or draw, with the model's view of the image
     ├── make_synth.py             renders synthetic Khmer line images with exact labels
-    ├── train_lm.py               text-only decoder pretraining on Khmer Wikipedia (experiment; did not improve the final model)
     ├── charset.txt               the 184 characters of the model's vocabulary
     └── demo_examples/            example images for the demo (synthetic lines only)
 ```

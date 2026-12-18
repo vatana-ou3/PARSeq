@@ -628,6 +628,8 @@ The project folder and the GitHub repo now share one layout (the user's requeste
 - New files: `requirements.txt`; `.gitignore` now ignores everything in `dataset/` except `build_dataset.py` and `dataset_readme.md`.
 - Code changes: `predict.py` finds the final model at `<root>/model/PARSeq/runs/gold512_synth/` (`FINAL_MODEL`, also used by `app.py`); usage lines in every script now assume commands are run from the root (`python src/...`).
 - `run.bat` (local only) starts `src/app.py`.
+- The old copy `C:/Users/USer/khmer_ocr_data/synth20k` was byte-identical to `dataset/synth20k` (checked with `diff -rq`; only the friend README differed) and was deleted, along with the then-empty `khmer_ocr_data` folder. All data now lives in `dataset/`.
+- **Removed (user's decision):** `src/train_lm.py` (the failed text-pretraining experiment of 6f; recoverable from git commit `217a6e8`) and `dataset/kmwiki/` (34 MB Khmer Wikipedia parquet, only needed to regenerate synthetic data; re-download `wikimedia/wikipedia` 20231101.km for that). Neither is used by the final model. Its runs (`runs/lm`, `runs/gold512_synth_lm`) are still on disk.
 
 ## 7. Next steps
 1. Run Part 2 on a T4 GPU, fill in the results table, run the `PRINTED_RATIO = 0` ablation.
