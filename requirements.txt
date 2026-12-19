@@ -7,7 +7,5 @@ khmer-nltk>=1.6      # word segmentation for WER
 pandas
 numpy
 pillow
-pyarrow              # reads the Wikipedia parquet (make_synth.py, train_lm.py)
-uharfbuzz>=0.40      # Khmer text shaping (make_synth.py)
-freetype-py          # glyph rendering (make_synth.py)
+pyarrow              # reads the parquet files in dataset/build_dataset.py
 gradio>=5.0          # web demo (app.py)

@@ -1,0 +1,384 @@
+% ACET (ASEAN Conference on Emerging Technologies, CADT) paper.
+% Layout follows published ACET 2024 papers: A4, two columns, Times 11 pt,
+% numbered bold headings, "Table N." above tables, "Figure N:" below figures.
+%
+% COMPILER: XeLaTeX (Overleaf: Menu -> Compiler -> XeLaTeX). Needed for Khmer text.
+\documentclass[11pt,a4paper,twocolumn]{article}
+
+\usepackage{iftex}
+\ifXeTeX\else
+  \errmessage{WRONG COMPILER: set Overleaf Menu -> Compiler -> XeLaTeX, then Recompile (needed for Khmer text)}
+  \stop
+\fi
+
+\usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm,columnsep=1cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{fontspec}
+\setmainfont{texgyretermes}[
+  Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
+  ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+% Khmer font (Noto Sans Khmer, SIL Open Font License), bundled in fonts/
+\newfontfamily\khmerfont{NotoSansKhmer}[
+  Path=./fonts/, Extension=.ttf, UprightFont=*-Regular, BoldFont=*-Bold,
+  ItalicFont=*-Regular, BoldItalicFont=*-Bold, Script=Khmer, Scale=0.92]
+\newcommand{\kh}[1]{{\khmerfont #1}}
+\newcommand{\zb}{\hspace{0pt}} % allowed line break inside a Khmer string
+
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{booktabs,tabularx,array}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\usepackage[font=small,labelfont=bf]{caption}
+\captionsetup[table]{labelsep=period,skip=4pt}
+\captionsetup[figure]{labelsep=colon}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=1.2em}
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{1em}{}
+\titlespacing*{\section}{0pt}{1.2ex plus .5ex}{0.8ex}
+\titlespacing*{\subsection}{0pt}{1ex plus .4ex}{0.5ex}
+\usepackage{xcolor}
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\scriptsize,breaklines=true,columns=fullflexible,
+  backgroundcolor=\color{black!5},frame=none,xleftmargin=2pt,xrightmargin=2pt}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+\renewcommand{\figurename}{Figure}
+
+\begin{document}
+
+% ------------------------------------------------------------------ title block
+\twocolumn[{%
+\begin{center}
+  {\Large\bfseries Reading Unseen Writers: Khmer Handwritten Line Recognition\\
+   with a Fine-Tuned PARSeq-Style Transformer\par}
+  \vspace{1.2em}
+  {\large\bfseries [Author One]$^{\dagger}$\qquad [Author Two]$^{\dagger}$\qquad [Supervisor Name]$^{\dagger}$\par}
+  \vspace{0.3em}
+  $^{\dagger}$[Department], [University / Cambodia Academy of Digital Technology (CADT)], Phnom Penh, Cambodia\par
+  \texttt{\{author1, author2\}@[institution].edu.kh}\par
+\end{center}
+\vspace{1.2em}
+}]
+
+% ------------------------------------------------------------------ abstract
+\begin{center}\large\bfseries Abstract\end{center}
+\vspace{-0.6em}
+\begin{quote}\small
+Khmer handwriting recognition remains underexplored: labelled data are scarce, the script stacks subscript consonants and vowel signs around a base consonant, and words are written without spaces. This paper presents a compact line-level recogniser for modern handwritten Khmer that generalises to writers never seen in training. We adapt the PARSeq architecture by fine-tuning its pretrained Vision Transformer encoder at a $64\times512$ input resolution and training a new 188-token autoregressive character decoder from scratch. The model (6.24M parameters) is trained only on real images: public handwritten word datasets with a small share of printed text, followed by fine-tuning on a writer-disjoint dataset of handwritten lines, with a fixed share of each source in every batch. Decoding uses beam search with length normalisation. On full handwritten lines from six unseen writers, the final model reaches a character error rate (CER) of 0.195 and a cluster-level CER of 0.255; on the public SoyVitou and LaySopanha word test sets it reaches CERs of 0.101 and 0.079, and its cluster CER on SoyVitou (12.9\%) is below that of a published CRNN-CTC baseline trained on 4M synthetic lines (14.4\%). Ablations show that widening the input from 256 to 512 pixels, doubling training length, and length-normalised beam search reduce validation CER by 29\%, 16\% and 17\% respectively. Training takes about one hour on a 4\,GB laptop GPU, and the code is released for reproduction.
+
+\medskip\noindent\textbf{Keywords:} Khmer OCR, handwritten text recognition, PARSeq, vision transformer, transfer learning, low-resource script
+\end{quote}
+
+% ================================================================== 1
+\section{Introduction}
+Optical character recognition (OCR) turns an image of text into machine-readable characters. For Latin scripts, modern scene-text recognisers read printed and handwritten words with low error, but for low-resource scripts the picture is very different~\cite{buoy23,keo24}. Khmer, the official language of Cambodia, is written in an abugida: a visual \emph{cluster} combines a base consonant with subscript consonants (encoded with the invisible COENG sign U+17D2) and vowel signs placed above, below, before or after it. The word \kh{ស្ត្រី} (\emph{woman}), for example, is six Unicode code points but a single visual unit. Words are not separated by spaces, several consonants look alike in handwriting (\kh{រ}/\kh{ក}, \kh{ធ}/\kh{ឆ}, \kh{ត}/\kh{គ}), and subscript \kh{ដ} and subscript \kh{ត} are visually identical.
+
+Most published Khmer OCR work targets printed text or historical palm-leaf manuscripts~\cite{sleukrith,buoy21,buoy23,keo24}, and handwritten work has largely been limited to isolated characters or short words~\cite{uktr}. Recognising \textbf{full handwritten lines from unseen writers} is harder still: the only labelled modern Khmer handwriting available to us amounted to about 10k word images and 2k line images. Large recognisers such as TrOCR~\cite{trocr} or models trained on millions of synthetic lines~\cite{uktr,ktrws} are also expensive to reproduce on student hardware.
+
+This paper addresses the following question: \emph{how far can a small, pretrained transformer recogniser be pushed on writer-independent Khmer handwritten lines using only a few thousand real images and a single 4\,GB GPU?} Our starting point is a course baseline that trained a PARSeq-style model~\cite{parseq} on printed Khmer only (test CER 0.322 on printed text, encoder frozen). Our contributions are:
+\begin{itemize}
+  \item A PARSeq-style Khmer recogniser with a fine-tuned PARSeq-tiny ViT encoder and a new 188-token autoregressive decoder, adapted to full text lines by resampling the position embedding to a $64\times512$ input.
+  \item A two-stage training recipe on real data only: word-level training on public handwriting with capped printed text, then line-level fine-tuning with fixed per-source batch shares so that the word data keep regularising the model.
+  \item A careful evaluation protocol with page- and writer-disjoint splits, CER, cluster CER and segmenter-based WER, and an honest account of test-set use.
+  \item Ablations that quantify the effect of input width, training length and length-normalised beam search, and an error analysis that identifies the decoder and numerals as the main remaining weaknesses.
+  \item An open, reproducible code base with training, inference and a web demo~\cite{repo}.
+\end{itemize}
+
+% ================================================================== 2
+\section{Literature Review}
+\subsection{Scene and handwritten text recognition}
+Early deep text recognisers paired a convolutional feature extractor with a recurrent network and connectionist temporal classification (CTC)~\cite{ctc}, as in CRNN~\cite{crnn}. CTC decodes in parallel but assumes conditionally independent outputs, so it cannot exploit spelling context. Attention-based encoder--decoders replaced CTC with an autoregressive decoder that conditions each character on those already emitted; Baek et al.~\cite{baek} unified these designs into a four-stage framework (transformation, feature extraction, sequence modelling, prediction) and showed that many reported gains came from inconsistent training data rather than architecture.
+
+Transformers~\cite{vaswani} and the Vision Transformer (ViT)~\cite{vit} then entered text recognition. ViTSTR~\cite{vitstr} uses a ViT encoder with a simple per-position classifier; TrOCR~\cite{trocr} couples a large pretrained image transformer with a pretrained text transformer; ABINet~\cite{abinet} adds an explicit, iteratively refined language model. PARSeq~\cite{parseq} trains a ViT encoder and a light decoder with \emph{permutation language modelling}, achieving state-of-the-art accuracy with a very small model (PARSeq-tiny). Its compact pretrained encoder makes it attractive for low-resource scripts, which is why we build on it.
+
+\subsection{Khmer OCR}
+Khmer OCR research has concentrated on printed text and historical documents. The SleukRith set~\cite{sleukrith} provides annotated Khmer palm-leaf manuscripts for glyph, word and line recognition. Buoy et al.\ proposed an end-to-end sequence-to-sequence model with attention for printed Khmer~\cite{buoy21} and later a convolutional transformer trained on synthetic data that they framed as a \emph{non-Latin-complete} low-resource baseline~\cite{buoy23}. At ACET 2024, Keo et al.~\cite{keo24} compared TRBA, CRNN and Tesseract on 284k Khmer word images and found the attention-based TRBA most accurate.
+
+For handwriting, Vitou et al.\ fine-tuned TrOCR on the SoyVitou handwritten dataset (CER around 17\%)~\cite{vitou,dsSoy}, and an open CRNN-CTC model trained on 4M synthetic lines reports a cluster CER of 14.4\% on the same test split~\cite{crnnkh}. Very recent work proposes a universal recogniser for printed, scene and handwritten Khmer with modality-aware feature selection~\cite{uktr}, and a joint recognition and word segmentation model with a CTC decoder~\cite{ktrws}; both rely on millions of synthetic lines. These works confirm that modern Khmer \emph{handwriting} is underexplored, and none evaluates line recognition on writers held out from training.
+
+\subsection{Research gap}
+Prior Khmer systems either target print or manuscripts, report word-level results, or depend on millions of synthetic samples and large models. We study writer-independent recognition of full modern handwritten lines with a 6M-parameter model trained only on about 12k real images and a consumer GPU, and we report how much each design decision contributes.
+
+% ================================================================== 3
+\section{Dataset}
+We combine two groups of real data (Table~\ref{tab:data}). The first is a merged public word-level dataset: two handwriting datasets that supply words and short phrases from many writers~\cite{dsSoy,dsLay}, and a printed dataset rendered in the Hanuman font~\cite{dsKim} that provides clean examples of every character. The second is the course line dataset (\emph{khmer\_hw\_ocr\_v1.0\_gold}), which supplies full handwritten lines from student notebooks, keeping only lines on which two independent transcriptions agreed.
+
+\begin{table}[t]
+\caption{Data sources and sizes used (train / val / test).}
+\label{tab:data}
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}lLr@{}}
+\toprule
+\textbf{Source} & \textbf{Content} & \textbf{Train / val / test} \\
+\midrule
+SoyVitou~\cite{dsSoy} & handwritten words (median 9 chars) & 3,549 / 346 / 307 \\
+LaySopanha~\cite{dsLay} & handwritten crops (median 16 chars) & 3,120 / 397 / 398 \\
+Hanuman~\cite{dsKim} & printed text & 3,374 / -- / -- \\
+Course gold & full lines, 48 writers (median $\sim$35 chars) & 1,571 / 194 / 217 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Splitting and leakage control}
+Because the goal is generalisation to new people, every split is designed so that the same handwriting never appears in both training and evaluation:
+\begin{itemize}
+  \item \textbf{SoyVitou} keeps its official split. Loading its folder with default settings merges every parquet file into one training split and would leak the test set, so each split is loaded by explicit file name.
+  \item \textbf{LaySopanha} has no split, so we split it \textbf{by page}: crops sharing a file-name prefix (259 pages) were shuffled with seed 42 and assigned to test and validation until each held about 10\% of the images (52 pages held out).
+  \item \textbf{Course lines} are already \textbf{split by writer} (36 / 6 / 6 writers); we keep this split, choose every model on validation, and report test sparingly (Section~\ref{sec:protocol}).
+  \item \textbf{Printed text} is used for training only.
+\end{itemize}
+
+\subsection{Label cleaning}
+One cleaning function is applied to every label: Unicode NFC normalisation; removal of zero-width characters (U+200B/C/D, U+FEFF); mapping curly quotes, guillemets, dashes and ellipses to ASCII; replacing subscript \kh{ដ} by subscript \kh{ត}, which are identical in handwriting and were used inconsistently across datasets; collapsing whitespace; and dropping labels longer than 80 characters. Thirty-five gold training lines were dropped because they contained characters outside the vocabulary or exceeded the length limit. A SoyVitou label that is literally \emph{NA} is read as a string, not a missing value.
+
+\subsection{Vocabulary}
+Tokenisation is at the character (Unicode code point) level: 184 characters (89 Khmer, 52 Latin letters, 10 digits, 33 punctuation and symbols including space) plus four special tokens (start, end, padding, unknown), giving 188 tokens with zero unknown tokens on the cleaned labels. A cluster such as \kh{ស្ត្រី} is therefore the token sequence \kh{ស ្ ត ្ រ ី}.
+
+% ================================================================== 4
+\section{Methodology}
+\subsection{Architecture overview}
+The recogniser follows PARSeq~\cite{parseq} (Figure~\ref{fig:arch}). An input line is converted to RGB, scaled to 64\,px height with its aspect ratio preserved, padded with white to 512\,px width and normalised to $[-1,1]$. A $4\times8$ convolutional patch embedding produces $16\times64=1{,}024$ tokens of dimension 192, which a 12-block ViT encoder turns into image features. A one-layer autoregressive decoder then emits the text one character at a time. The model has 6.24M parameters (25\,MB).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig_arch.png}
+  \caption{Model architecture. The pretrained PARSeq-tiny encoder is fine-tuned; the decoder and the 188-way output head are trained from scratch.}
+  \label{fig:arch}
+\end{figure}
+
+\subsection{Image encoder}
+The encoder is the ViT of PARSeq-tiny pretrained on Latin scene text: 12 pre-LayerNorm transformer blocks with three-head self-attention and an MLP of width 768 (5.55M parameters). PARSeq-tiny was trained at $32\times128$ pixels ($8\times16$ patches), so we resample its learned absolute position embedding to the $16\times64$ patch grid of our $64\times512$ input with bilinear interpolation via timm~\cite{timm}. Although it never saw Khmer, its stroke and edge detectors transfer; because handwriting differs strongly from scene text, the encoder is fully fine-tuned with a lower learning rate than the decoder.
+
+\subsection{Text decoder}
+PARSeq's own decoder outputs about 94 Latin characters, so we train a new decoder (0.68M parameters) for the 188-token vocabulary. It embeds tokens and 82 learned positions (80 characters plus start and end), and applies one pre-norm block with RMSNorm~\cite{rmsnorm}: causal multi-head self-attention (six heads) over the characters emitted so far, cross-attention from text positions to the 1,024 image features, and a 192--768--192 GELU feed-forward network, followed by a linear head over the vocabulary. Dropout of 0.1 is used throughout. Training uses teacher forcing: given $\langle s\rangle, t_1,\dots,t_n$ the decoder predicts $t_1,\dots,t_n,\langle /s\rangle$ in parallel under a causal mask, with cross-entropy loss, label smoothing of 0.1~\cite{smooth} and padding positions ignored.
+
+\subsection{Decoding}
+At inference we use beam search with width $B=10$. A finished hypothesis $y$ for image $x$ is ranked by its length-normalised log-probability~\cite{gnmt}:
+\begin{equation}
+  s(y) = \frac{\log P(y \mid x)}{|y|^{\alpha}},
+\end{equation}
+with $\alpha=1.0$ selected on validation data. Without normalisation, wider beams prefer short outputs and drop characters. Decoding stops at the end token or after 81 steps. Greedy decoding is used for fast per-epoch validation during training.
+
+\subsection{Balanced multi-source training}
+Plain shuffling would let the largest source dominate each batch. Instead, a weighted random sampler gives each source a \textbf{fixed share of every batch} regardless of its size (Table~\ref{tab:mix}). Printed text is capped because it is easy and would otherwise pull the model towards print; gold lines receive half of each batch during line fine-tuning because they match the target task, but with only 1,571 lines from 36 writers the word data stay in the mix to limit overfitting.
+
+\begin{table}[t]
+\caption{Share of each source per training batch.}
+\label{tab:mix}
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}Lccc@{}}
+\toprule
+\textbf{Stage} & \textbf{Gold lines} & \textbf{HW words} & \textbf{Printed} \\
+\midrule
+Word model (runs 1--2) & -- & 70\% & 30\% \\
+\textbf{Line fine-tuning (final)} & \textbf{50\%} & \textbf{35\%} & \textbf{15\%} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Training stages}
+Training proceeds in stages, each starting from the previous model. \textbf{Run 1} (30 epochs, $64\times256$ input) unfreezes the encoder and trains on handwriting plus 30\% print with handwriting augmentation, label cleaning and separate encoder and decoder learning rates. \textbf{Run 2} (60 epochs) adopts PARSeq's own input normalisation, aspect-ratio padding instead of stretching, an exponential moving average (EMA) of the weights (decay 0.999), label smoothing and no weight decay on norms, biases and embeddings. \textbf{Line fine-tuning} (the final model) adds the gold lines, widens the input to $64\times512$, since lines have an aspect ratio of about 7:1 and were squeezed twofold at 256\,px, and trains for 80 epochs.
+
+During training only, images receive random affine transforms ($p=0.8$; $\pm3^\circ$ rotation, translation, 0.85--1.05 scaling, $\pm15^\circ$ shear), elastic distortion~\cite{elastic} ($p=0.3$), perspective ($p=0.3$), stroke-width change ($p=0.3$), colour jitter ($p=0.5$), Gaussian blur ($p=0.3$) and greyscale ($p=0.2$). No binarisation, denoising or thinning is applied, so no stroke information is removed.
+
+% ================================================================== 5
+\section{Experiments and Results}
+\subsection{Implementation details}
+All models are implemented in PyTorch with timm. The final run uses the settings in Table~\ref{tab:settings} on an NVIDIA RTX 3050 Laptop GPU (4\,GB): about 47\,s per epoch, about one hour in total and 3.0\,GB peak memory, with bf16 mixed precision. The best epoch is chosen by greedy CER of the EMA weights on gold validation (epoch 57).
+
+\begin{table}[t]
+\caption{Training settings of the final model.}
+\label{tab:settings}
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}lL@{}}
+\toprule
+\textbf{Setting} & \textbf{Value} \\
+\midrule
+Initialisation & run-2 model; position embedding $16\times32\rightarrow16\times64$ \\
+Optimiser & AdamW~\cite{adamw}, $\beta=(0.9, 0.95)$, weight decay 0.05 \\
+Learning rate & encoder $9\times10^{-5}$, decoder $3\times10^{-4}$ \\
+Schedule & OneCycle~\cite{onecycle}, 10\% warm-up, cosine decay \\
+Epochs $\times$ steps & $80\times98$, batch 32 \\
+Loss & cross-entropy, label smoothing 0.1 \\
+Stability & gradient clipping 1.0, bf16, EMA 0.999 \\
+Decoding & beam 10, length normalisation $\alpha=1.0$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Evaluation metrics}
+The character error rate is the Levenshtein~\cite{levenshtein} edit distance between prediction and reference divided by the reference length, summed over a test set:
+\begin{equation}
+  \mathrm{CER} = \frac{S + D + I}{N},
+\end{equation}
+where $S$, $D$ and $I$ are character substitutions, deletions and insertions and $N$ is the number of reference characters. \textbf{Cluster CER} (cCER) applies the same formula with whole Khmer clusters as units and is stricter. \textbf{Exact match} is the share of images whose whole prediction is correct. Because Khmer has no spaces between words, \textbf{WER} is computed after segmenting both reference and prediction into words with the khmer-nltk CRF segmenter~\cite{nltk}; it therefore depends on the segmenter and is comparable only with results using the same tool.
+
+\subsection{Main results}
+Table~\ref{tab:main} reports the final model on all four evaluation sets. On full handwritten lines from six writers seen neither in training nor in validation, about one character in five is wrong (CER 0.195) and 14.7\% of lines are recognised perfectly. On the shorter public word and phrase sets, CER falls to 0.101 and 0.079, with roughly half of all images read exactly. Legibility matters little for CER on gold test (clear lines 0.194, partly unclear 0.196), but exact match drops from 16.7\% to 3.2\% on partly unclear writing.
+
+\begin{table}[t]
+\caption{Final model on the evaluation sets (beam 10). WER was added to the code after the gold test set had been scored, and is not reported for it to avoid another test evaluation.}
+\label{tab:main}
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}Lrcccc@{}}
+\toprule
+\textbf{Set} & \textbf{n} & \textbf{CER} & \textbf{cCER} & \textbf{WER} & \textbf{Exact} \\
+\midrule
+Gold lines (test) & 217 & \textbf{0.195} & 0.255 & -- & 14.7\% \\
+Gold lines (val) & 194 & 0.168 & 0.213 & 0.389 & 20.6\% \\
+SoyVitou words & 307 & \textbf{0.101} & 0.129 & 0.293 & 46.9\% \\
+LaySopanha words & 398 & \textbf{0.079} & 0.113 & 0.246 & 52.8\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Progress across training stages}
+Figure~\ref{fig:progress} traces gold validation CER through the stages. The word-only model reads lines poorly (CER 0.525). Line fine-tuning at $64\times256$ reduces this to 0.341, and widening the input to $64\times512$ brings a further 29\% relative reduction to 0.241 at the same 40 epochs. Training for 80 epochs reaches 0.203 with greedy decoding, and beam search \textbf{0.168}. Figure~\ref{fig:curves} shows the corresponding training curves: the wider input overtakes the narrow one after about 10 epochs, and the 40-epoch run was still improving when it ended, which motivated the 80-epoch run.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig_progress.png}
+  \caption{Gold validation CER (194 lines, unseen writers) after each design step.}
+  \label{fig:progress}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig_curves.png}
+  \caption{Gold validation CER per epoch for line fine-tuning at two input widths and two training lengths (greedy decoding).}
+  \label{fig:curves}
+\end{figure}
+
+Line training did not cause the model to forget words: the public word test CER kept falling at every stage (Table~\ref{tab:words}), and the final model reduces the first handwriting model's errors by 48\% on SoyVitou and 66\% on LaySopanha. Likely reasons are that the wider input squeezes wide word images less, that half of the 80 extra epochs were spent on word data, and that the gold lines add handwriting from 36 more writers.
+
+\begin{table}[t]
+\caption{Public word test sets across stages (CER).}
+\label{tab:words}
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}Lccc@{}}
+\toprule
+\textbf{Model} & \textbf{Decoding} & \textbf{SoyVitou} & \textbf{LaySopanha} \\
+\midrule
+Run 1 ($64\times256$, stretched) & greedy & 0.195 & 0.230 \\
+Run 2 (fixes, EMA) & greedy & 0.155 & 0.130 \\
+Run 2 & beam 10 & 0.133 & 0.105 \\
+Final (line FT, $64\times512$) & greedy & 0.119 & 0.091 \\
+\textbf{Final (line FT, $\boldsymbol{64\times512}$)} & beam 10 & \textbf{0.101} & \textbf{0.079} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Ablation: beam search and length normalisation}
+Table~\ref{tab:beam} shows that beam search alone reduces gold validation CER by 17\% without retraining, but only with length normalisation: without it, beam 10 is worse than beam 5 because the average output becomes too short (31.0 vs.\ a reference of 32.9 characters), while $\alpha=2.0$ over-lengthens outputs. The gain carried over to gold test (0.243 greedy $\rightarrow$ 0.195 beam, $-20\%$).
+
+\begin{table}[t]
+\caption{Decoding ablation on gold val (final model).}
+\label{tab:beam}
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}Lcc@{}}
+\toprule
+\textbf{Decoding} & \textbf{CER} & \textbf{Mean length (ref.\ 32.9)} \\
+\midrule
+Greedy & 0.203 & -- \\
+Beam 5, $\alpha=0$ & 0.180 & 31.7 \\
+Beam 10, $\alpha=0$ & 0.195 & 31.0 \\
+Beam 5, $\alpha=1.0$ & 0.171 & 32.5 \\
+\textbf{Beam 10, $\boldsymbol{\alpha=1.0}$} & \textbf{0.168} & 32.5 \\
+Beam 5, $\alpha=2.0$ & 0.177 & 33.5 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Comparison with published results}
+On the same 307-image SoyVitou test split, our final model achieves a cluster CER of 12.9\% (15.2\% with greedy decoding), compared with 14.4\% for an open CRNN-CTC model trained on 4M synthetic lines~\cite{crnnkh} and a CER of about 17\% for fine-tuned TrOCR~\cite{vitou} (Table~\ref{tab:compare}). Results of the recent universal model~\cite{uktr} use a different split and are not directly comparable. Because we could not verify whether the CRNN figure used a language model, this comparison is indicative.
+
+\begin{table}[t]
+\caption{Comparison on the SoyVitou handwriting test set.}
+\label{tab:compare}
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}LLc@{}}
+\toprule
+\textbf{System} & \textbf{Training data} & \textbf{Result} \\
+\midrule
+TrOCR~\cite{vitou} & SoyVitou & CER $\approx$ 17\% \\
+CRNN-CTC~\cite{crnnkh} & 4M synthetic lines & cCER 14.4\% \\
+\textbf{Ours (6.2M params)} & $\sim$12k real images & \textbf{cCER 12.9\%} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Test-set protocol}\label{sec:protocol}
+The course dataset asks that test be scored once after selection on validation. All choices (model, epoch, beam width, $\alpha$) were made on validation only. The gold test set was scored twice for the final model: once with greedy decoding, and once with beam search after the beam settings had been chosen on validation. No setting was ever chosen using test results.
+
+% ================================================================== 6
+\section{Discussion and Conclusion}
+\subsection{Discussion}
+Three observations stand out. First, \textbf{resolution matters more than anything else we changed}: preserving the aspect ratio and widening the input from 256 to 512\,px reduced line CER by 29\%, because Khmer clusters stack vertically and lose detail when squeezed. Second, the \textbf{decoder is the weakest component}: beam search alone removed 17--20\% of errors without any retraining, which indicates that the decoder's step-by-step choices are often uncertain; with one layer and only about 12k labelled images, it sees little Khmer text. Third, \textbf{word and line data are complementary}: keeping word images in every line fine-tuning batch prevented forgetting and even improved word recognition, while the gold lines taught line layout and spacing.
+
+Table~\ref{tab:errors} shows typical errors. Remaining failures concentrate on look-alike consonants and subscripts, numerals and ranges inside brackets (rare in the training data), extra or missing spaces between phrases, dropped words near the right edge of long lines, and very unclear writing.
+
+\begin{table}[t]
+\caption{Example predictions from the public LaySopanha and SoyVitou test sets.}
+\label{tab:errors}
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}LLl@{}}
+\toprule
+\textbf{Reference} & \textbf{Prediction} & \textbf{Error type} \\
+\midrule
+\kh{ពន្យល់\zb ពាក្យ} & \kh{ពន្យល់\zb ពាក្យ} & correct \\
+\kh{សាមណេរ} & \kh{សាមលោរ} & look-alike glyphs \\
+\kh{ខ្នើត} & \kh{ខ្មើត} & base consonant \\
+\kh{១ ធ្នាប} & \kh{១ ឆ្នាប់} & \kh{ធ}/\kh{ឆ}, extra sign \\
+\kh{កសិករ\zb លើ\zb តំបន់\zb ដី\zb ខ្ពស់} & \kh{កសិករ\zb លើ\zb តំបន់ ទី\zb ខ្ពស់} & spurious space \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Limitations.} The model reads one cropped line at a time with no page segmentation, cannot output lines over 80 characters or symbols outside its 184-character set, and has no external language model. Gold validation and test contain only 194 and 217 lines from six writers each, so CER differences below about 0.005 lie within noise. Finally, a 4\,GB laptop GPU ruled out larger decoders and wider inputs.
+
+\textbf{Ethics and data use.} The course line dataset is used for coursework only, is never redistributed (it is excluded from the public repository), and no attempt was made to identify writers.
+
+\subsection{Conclusion and future work}
+We presented a compact PARSeq-style recogniser for handwritten Khmer lines that combines a fine-tuned pretrained ViT encoder, a new character decoder, balanced multi-source training on real data and length-normalised beam search. With 6.24M parameters and about one hour of laptop-GPU training, it reaches a CER of 0.195 on full lines from unseen writers and outperforms a published CRNN baseline trained on 4M synthetic lines on the SoyVitou test set. In order of expected value, future work includes collecting more real handwritten lines, pseudo-labelling unlabelled scans, a deeper decoder with PARSeq's refinement pass and permutation language modelling, a Khmer language model for rescoring beam hypotheses, extending the vocabulary, and a line segmentation front end for full pages.
+
+% ================================================================== 7
+\section{Code Availability and Reproducibility}
+The code is publicly available~\cite{repo} and organised so that every result in this paper can be regenerated from the command line (Table~\ref{tab:code}). All commands run from the repository root.
+
+\begin{table}[t]
+\caption{Main modules of the code base.}
+\label{tab:code}
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}p{0.36\columnwidth}L@{}}
+\toprule
+\textbf{File} & \textbf{Purpose} \\
+\midrule
+\texttt{src/train\_local.py} & training, testing, pause/resume, line fine-tuning, balanced sampling, beam search \\
+\texttt{src/predict.py} & inference on image files or folders, CSV output \\
+\texttt{src/app.py} & Gradio web demo: upload, webcam or drawing \\
+\texttt{dataset/build\_\allowbreak dataset.py} & downloads and merges public datasets with fixed splits and label cleaning \\
+\texttt{model/PARSeq/\allowbreak PARSeq.ipynb} & Colab notebook with the full pipeline \\
+\texttt{requirements.txt} & dependencies (PyTorch, timm, jiwer, khmer-nltk, gradio) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Reproducibility measures.} Random seeds are fixed (168 for training, 42 for the page split); every run writes its configuration, per-epoch metrics, best and last checkpoints and test predictions to its own folder; training can be paused and resumed mid-epoch; and a smoke-test flag (\texttt{-{}-max-steps}) checks the full pipeline in seconds. Data hygiene is enforced in code: splits are loaded by explicit file name, and the restricted course dataset and the weights are excluded from version control. The final model is trained with:
+\begin{lstlisting}
+python src/train_local.py --data dataset/khmer_ocr_dataset --gold dataset/khmer_hw_ocr_v1.0_gold --init model/PARSeq/runs/run2/best_hw_model.pt --img-width 512 --lr-scale 0.3 --epochs 80 --out model/PARSeq/runs/gold512_e80
+\end{lstlisting}
+and reads new images with \texttt{python src/predict.py image.jpg -{}-model model/PARSeq/runs/gold512\_e80/best\_hw\_model.pt} (about 0.1\,s per image on the laptop GPU).
+
+\section*{Acknowledgment}
+[Thank your lecturer, the course team that collected and transcribed the handwritten line dataset, and the authors of the public datasets.]
+
+{\small
+\bibliographystyle{ieeetr}
+\bibliography{refs}
+}
+
+\end{document}

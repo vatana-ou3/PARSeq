@@ -631,6 +631,30 @@ The project folder and the GitHub repo now share one layout (the user's requeste
 - The old copy `C:/Users/USer/khmer_ocr_data/synth20k` was byte-identical to `dataset/synth20k` (checked with `diff -rq`; only the friend README differed) and was deleted, along with the then-empty `khmer_ocr_data` folder. All data now lives in `dataset/`.
 - **Removed (user's decision):** `src/train_lm.py` (the failed text-pretraining experiment of 6f; recoverable from git commit `217a6e8`) and `dataset/kmwiki/` (34 MB Khmer Wikipedia parquet, only needed to regenerate synthetic data; re-download `wikimedia/wikipedia` 20231101.km for that). Neither is used by the final model. Its runs (`runs/lm`, `runs/gold512_synth_lm`) are still on disk.
 
+## 6i. ACET conference paper (2026-12-19)
+- The lecturer asked for the report in ACET conference format (ASEAN Conference on Emerging Technologies, hosted by CADT), graded on: abstract 10%, introduction 10%, literature review 10%, dataset 10%, methodology 15%, experiments and results 15%, discussion and conclusion 10%, bibliography 5%, code preparation 15%.
+- The official ACET template page was offline (acet22.cadt.edu.kh: 404). The layout copies a published ACET 2024 paper (Keo et al., CADT/L3i): A4, two columns, Times 11 pt, bold numbered headings ("1 Introduction", "4.1 ..."), centred "Abstract", "Keywords:", "Table N." captions above tables, "Figure N:" captions below figures, numbered references.
+- Output: `paper/ACET_Khmer_Handwriting_OCR_Paper.docx` (9 pages), with a PDF preview. `paper/build.js` (docx npm) and `paper/figs.py` (matplotlib, reads `runs/*/train.log`) regenerate it. The paper has a Code Availability section to cover the code-preparation criterion.
+- Placeholders to fill in: author names, affiliation and emails, the acknowledgment, and the authors of arXiv:2608.30213.
+- LaTeX version for Overleaf (user's preference): `paper/overleaf/` (main.tex, refs.bib with ieeetr style, figures/, and fonts/ with the OFL-licensed Noto Sans Khmer) and the upload file `paper/ACET_paper_overleaf.zip`. It must be compiled with **XeLaTeX** for Khmer; main.tex stops with a clear error under pdfLaTeX. It has not been compiled locally (no TeX install here).
+- No gold-dataset text or images are in the paper.
+- **Synthetic data removed from the paper (user's decision, 2026-12-19): it falls outside the project criteria.** The paper now reports `gold512_e80` (public datasets + gold lines, no synthetic data) as the final model: gold test CER 0.195 / cCER 0.255 / exact 14.7% (beam 10, the saved result, not re-scored); gold val 0.168; SoyVitou 0.101 (cCER 12.9%); LaySopanha 0.079.
+  - New numbers, all from gold val and the public test sets, never gold test: WER gold val 0.389, SoyVitou 0.293, LaySopanha 0.246; exact SoyVitou 46.9%, LaySopanha 52.8%. The saved CERs reproduced exactly. Gold test WER is left as "–" so the test set is not scored again.
+  - The figures were redone: stage bars stop at line fine-tuning + beam search, and the training curves compare gold256 / gold512 / gold512_e80. The synthetic sample images, the synthetic literature subsection and its three references were removed. The example-prediction table now uses gold512_e80 predictions.
+  - Only `paper/overleaf/` and the zip were updated. The Word version (`paper/ACET_Khmer_Handwriting_OCR_Paper.docx`) still describes the synthetic model and is out of date.
+- **Bug fixed in `src/predict.py`:** with beam search, it joined the beam chunks of a batch with `torch.cat`, which crashed when the chunks decoded to different lengths (any folder with more than 6 images). The chunks are now kept as separate rows. Tested on 20 public test images.
+- **The project's final model is now `gold512_e80` (user's decision, 2026-12-19: "I don't need synth anymore").**
+  - `predict.py` `FINAL_MODEL` → `runs/gold512_e80/best_hw_model.pt`, which `app.py` also uses. The demo header now shows CER 0.195 / 0.101 / 0.079. Tested: the default loads e80 and reads a public test image correctly.
+  - README.md and report.md now present gold512_e80 as final and drop the synthetic sections, the text-pretraining experiment and the synthetic training commands. report.md says the synthetic experiment is outside the criteria and points here. README lists `make_synth.py` as "an experiment; not used by the final model".
+- **Synthetic data deleted (user's decision, 2026-12-19).**
+  - Removed from disk: `runs/gold512_synth`, `runs/lm`, `runs/gold512_synth_lm` (weights and logs), `dataset/synth20k/` and `synth20k.zip` (~3.2 GB in total), `src/make_synth.py`, the two synthetic demo images, the Word paper and its `build.js`.
+  - The numbers of those experiments (gold512_synth: gold test CER 0.168) survive only in sections 6d–6g of this log.
+  - Code: `train_local.py` no longer has `--synth` / `--synth-ratio`. A smoke test (`--max-steps 2`) shows the same mix as gold512_e80 (gold 50%, handwriting 35%, printed 15%).
+  - `requirements.txt` drops uharfbuzz and freetype-py; pyarrow stays for `dataset/build_dataset.py`.
+  - `src/demo_examples/` is now git-ignored. Its four public-dataset crops are local only.
+  - `paper/figs.py` uses relative paths and writes to `paper/overleaf/figures/`.
+- Example predictions in the paper come from the public LaySopanha/SoyVitou test sets.
+
 ## 7. Next steps
 1. Run Part 2 on a T4 GPU, fill in the results table, run the `PRINTED_RATIO = 0` ablation.
 2. Look at the error types (subscripts, vowels, word length) in the sample predictions.

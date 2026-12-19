@@ -18,3 +18,6 @@ run.bat
 .ipynb_checkpoints/
 __pycache__/
 .gradio/
+
+# local-only demo images (public-dataset crops are not redistributed)
+src/demo_examples/

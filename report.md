@@ -9,9 +9,9 @@ Year-4 Computer Vision course project. Code: https://github.com/vatana-ou3/PARSe
 We built a text recognition model that reads **Khmer handwriting** (with some English) from a cropped image of one word, phrase or line.
 
 - **Architecture:** PARSeq-style, with a pretrained Vision Transformer encoder and a small autoregressive text decoder trained from scratch.
-- **Training data:** public handwriting datasets, a printed-text dataset, the course's handwritten line dataset, and 20,000 synthetic text lines we rendered ourselves.
+- **Training data (real images only):** public handwriting datasets, a printed-text dataset, and the course's handwritten line dataset.
 
-**The latest (final) model:** `runs/gold512_synth/best_hw_model.pt`
+**The final model:** `runs/gold512_e80/best_hw_model.pt`
 
 | Property | Value |
 |---|---|
@@ -25,16 +25,16 @@ We built a text recognition model that reads **Khmer handwriting** (with some En
 
 | Test set | Content | CER | Cluster CER | WER | Exact match |
 |---|---|---|---|---|---|
-| **Course gold test lines (217, 6 unseen writers)** | full handwritten lines | **0.168** | 0.224 | 0.413 | 18.4% |
-| Course gold val lines (194, 6 other unseen writers) | full handwritten lines | 0.153 | 0.194 | 0.359 | 18.6% |
-| SoyVitou test (307) | handwritten words / phrases | **0.095** | 0.122 | 0.283 | 48.9% |
-| LaySopanha test (398) | handwritten words / phrases | **0.071** | 0.104 | 0.230 | 53.5% |
+| **Course gold test lines (217, 6 unseen writers)** | full handwritten lines | **0.195** | 0.255 | – | 14.7% |
+| Course gold val lines (194, 6 other unseen writers) | full handwritten lines | 0.168 | 0.213 | 0.389 | 20.6% |
+| SoyVitou test (307) | handwritten words / phrases | **0.101** | 0.129 | 0.293 | 46.9% |
+| LaySopanha test (398) | handwritten words / phrases | **0.079** | 0.113 | 0.246 | 52.8% |
 
-WER is on words found by the khmer-nltk segmenter (see 6.1).
+WER is on words found by the khmer-nltk segmenter (see 6.1). It was added after the gold test had been scored, so it is not reported on gold test (see 6.3).
 
 **Starting point:**
-- The first handwriting model scored CER 0.195 (SoyVitou) and 0.230 (LaySopanha); the final model's errors are 51% and 69% lower.
-- On the course's unseen-writer test lines, CER went from 0.243 (first line model, greedy) to **0.168**.
+- The first handwriting model scored CER 0.195 (SoyVitou) and 0.230 (LaySopanha); the final model's errors are 48% and 66% lower.
+- On the course's unseen-writer test lines, beam search brought CER from 0.243 (greedy) to **0.195**.
 
 ---
 
@@ -61,9 +61,8 @@ WER is on words found by the khmer-nltk segmenter (see 6.1).
 | [LaySopanha/Khmer-Handwritten-Dataset](https://github.com/LaySopanha/Khmer-Handwritten-Dataset) | handwritten crops from homework/exams (median 16 characters) | train 3,120 / val 397 / test 398 | a second handwriting source with different writers and styles | train + val + test (**our split by page**) |
 | [Kimang18/khmer-hanuman-small-images](https://huggingface.co/datasets/Kimang18/khmer-hanuman-small-images) | printed text, Hanuman font | train 3,374 | clean examples of every character; helps the model learn the script | train only, capped at a fixed share of each batch |
 | **Course line dataset** `khmer_hw_ocr_v1.0_gold` (not public) | **full handwritten lines** from CADT students' notebooks (median ~35 characters); only lines where two independent transcriptions agreed | train 1,606 (1,571 used) / val 194 / test 217 | real **line-level** handwriting, **split by writer** (36 / 6 / 6 writers): the best test of generalisation to new people | line fine-tuning; val for every model choice; test scored sparingly |
-| **Synthetic lines** (`make_synth.py`, ours) | Khmer Wikipedia text + number lines rendered in 227 Khmer fonts | 19,998 | unlimited labelled text: teaches spelling, clusters, numbers and line layout | train only, 25% of each batch in the final model |
 
-**Not used:** Thareah/khmer-handwriting (full lines, found early), because the model was word-level at that point. Also not used: any silver-tier course data (lines with small transcription disagreements), which we do not have.
+**Not used:** Thareah/khmer-handwriting (full lines, found early), because the model was word-level at that point. Also not used: any silver-tier course data (lines with small transcription disagreements), which we do not have. Synthetic (rendered) text lines were tried in an experiment but are outside the project criteria, so they are not part of the final model or this report (the experiment is logged in `progress.md`).
 
 ### 2.2 How the data was split, and why
 
@@ -76,7 +75,6 @@ WER is on words found by the khmer-nltk segmenter (see 6.1).
 - **Course line dataset:** already **split by writer**, so no writer appears in more than one split. We kept that split.
 - **The course dataset's rules:** course use only, never redistributed (it is not on GitHub), no attempt to identify writers, and "choose the model on val, report test once".
   - Every choice (model, epoch, beam settings) was made on **val only**. See 6.3 for exactly how often the test set was scored.
-- **Synthetic data:** training only. Any synthetic line sharing a 20-character piece of text with a gold val or test label was removed, so no evaluation text leaked into training.
 
 ### 2.3 Label cleaning (identical for all sources)
 
@@ -93,15 +91,13 @@ The same `clean_text` function is applied to every label:
 
 Plain shuffling would set each source's share of a batch by dataset size, letting the larger or easier source dominate. Instead, a **`WeightedRandomSampler`** gives each source a **fixed share of every batch**, whatever its size. One "epoch" draws enough samples that each image of the main source is seen about once.
 
-| Training stage | Gold lines | Synthetic lines | Handwritten words (SoyVitou + LaySopanha) | Printed |
-|---|---|---|---|---|
-| Run 1 / Run 2 (word model) | – | – | 70% | 30% |
-| Line fine-tuning (`gold512_e80`) | 50% | – | 35% | 15% |
-| **Final model** (`gold512_synth`) | **50%** | **25%** | **17.5%** | **7.5%** |
+| Training stage | Gold lines | Handwritten words (SoyVitou + LaySopanha) | Printed |
+|---|---|---|---|
+| Run 1 / Run 2 (word model) | – | 70% | 30% |
+| **Final model: line fine-tuning** (`gold512_e80`) | **50%** | **35%** | **15%** |
 
 - **Printed text is capped (30% or less):** it is easy, and too much of it would make the model optimise for print instead of handwriting.
 - **Gold lines get 50%:** they are the target task, but with only 1,571 lines from 36 writers, the word data must stay in the mix to prevent overfitting.
-- **Synthetic lines get 25%:** enough to teach language and number patterns, while 75% of each batch stays real (mostly handwriting).
 
 ---
 
@@ -189,8 +185,7 @@ beam search (width 10) → text
 | Part 1 (given) | printed text only, encoder frozen, 32×128 input | Course starting point |
 | **Run 1** (Colab T4, 30 epochs) | handwriting + 30% printed; 64×256 input; encoder unfrozen; handwriting augmentation; label cleaning; per-source learning rates | First handwriting model |
 | **Run 2** (laptop RTX 3050, 60 epochs) | PARSeq's input normalisation (mean/std 0.5 instead of ImageNet's); **aspect-ratio padding** instead of stretching; 60 epochs; EMA; label smoothing 0.1; no weight decay on norms/biases/embeddings | "Cheap fixes" found by reviewing the architecture against PARSeq |
-| **Line fine-tuning** (`gold512_e80`) | start from run 2; add course gold lines (50%); **input widened to 64×512**; 80 epochs at 0.3× learning rate | Lines are about 7:1 (width:height), so 64×256 squeezed them 2× |
-| **Final** (`gold512_synth`) | same, plus **20k synthetic lines** (25%) | Teach spelling, clusters and numbers from cheap labelled text |
+| **Final: line fine-tuning** (`gold512_e80`) | start from run 2; add course gold lines (50%); **input widened to 64×512**; 80 epochs at 0.3× learning rate | Lines are about 7:1 (width:height), so 64×256 squeezed them 2× |
 
 ### 5.2 Settings of the final training run
 
@@ -203,8 +198,8 @@ beam search (width 10) → text
 | Batch | 32 images |
 | Loss | cross-entropy with label smoothing 0.1 |
 | Stability | gradient clipping at 1.0; bf16 mixed precision |
-| Model selection | EMA weights scored on gold val (greedy CER) after every epoch; best kept (epoch 80) |
-| Hardware / time | RTX 3050 Laptop (4 GB): ~48 s/epoch, ~65 min total, 3.0 GB GPU peak; `--workers 2` to save RAM |
+| Model selection | EMA weights scored on gold val (greedy CER) after every epoch; best kept (epoch 57, val CER 0.203) |
+| Hardware / time | RTX 3050 Laptop (4 GB): ~47 s/epoch, about 1 hour total, 3.0 GB GPU peak; paused once after epoch 59 for overheating and resumed |
 
 ### 5.3 Image preprocessing and augmentation
 - **All images:** convert to RGB, then scale to 64 px high **keeping the aspect ratio**, padding white on the right to the input width. Only images wider than 8:1 get squeezed. Then normalise to [-1, 1], as in PARSeq's pretraining.
@@ -217,23 +212,6 @@ beam search (width 10) → text
   - Gaussian blur (p=0.3);
   - greyscale (p=0.2).
 - Nothing removes strokes: no binarisation, denoising or thinning.
-
-### 5.4 Synthetic data generation (`make_synth.py`)
-- **Text:**
-  - Khmer Wikipedia (12k articles, 37M characters), cleaned like the labels, cut into line-sized pieces **only between whole Khmer clusters**;
-  - plus 30% template lines with numbers: ranges in brackets, list numbering, dates, percentages; Arabic and Khmer digits.
-- **Rendering:** with **HarfBuzz** (correct Khmer shaping: subscripts stacked, vowels placed) and **FreeType**. Pillow on Windows has no Khmer shaping.
-- **Font quality control**, starting from 940 font files:
-  - real Khmer OpenType support;
-  - real Khmer digits;
-  - blank spaces;
-  - an audit by the trained model (fonts it cannot read are dropped);
-  - a visual review of all candidate fonts (21 blocklisted).
-  - Result: 227 fonts.
-- **Backgrounds:** white, grey or cream paper with noise, some with notebook ruling; ink black, blue or grey.
-- **Bug caught by visual inspection:**
-  - In the first 20k set, 16% of lines started with an orphan vowel sign, so fonts drew a dotted circle that was not in the label.
-  - Fixed by cutting only between clusters and adding a validity check; the set was regenerated (0 malformed lines).
 
 ---
 
@@ -258,11 +236,10 @@ beam search (width 10) → text
 
 ### 6.3 Use of the gold test set (honest account)
 - The dataset asks for test to be scored once, after choosing on val.
-- The test was scored **three times** in total:
-  1. the line model `gold512_e80` with greedy decoding (the first evaluation);
-  2. the same model again with beam search, after the beam settings had been chosen on val;
-  3. **the final model `gold512_synth` with beam 10, once**, after it had been chosen on val and the report had been drafted. Nothing was changed after seeing this score.
-- Later the same model was decoded on test once more with the same settings, only to add WER. The predictions were identical (same CER, 0.1679), and they are now saved (`runs/gold512_synth/test_results_beam10.csv`) so a future metric needs no new run.
+- The final model was scored on test **twice**:
+  1. with greedy decoding (the first evaluation);
+  2. with beam search, after the beam settings had been chosen on val. Only the decoding changed.
+- WER was added to the code later. It is not reported on gold test, because getting it would mean scoring test again.
 - No model, epoch or setting was ever chosen using test results.
 
 ---
@@ -276,10 +253,10 @@ beam search (width 10) → text
 | Run 1 (30 ep, 64×256, stretched images) | greedy | 0.195 | 0.230 |
 | Run 2 (+ normalisation, aspect-ratio padding, 60 ep, EMA, label smoothing) | greedy | 0.155 | 0.130 |
 | Run 2 | beam 10 | 0.133 | 0.105 |
-| Line model `gold512_e80` | beam 10 | 0.101 | 0.079 |
-| **Final model `gold512_synth`** | **beam 10** | **0.095** | **0.071** |
+| Final model `gold512_e80` | greedy | 0.119 | 0.091 |
+| **Final model `gold512_e80`** | **beam 10** | **0.101** | **0.079** |
 
-Fine-tuning on lines (64×512) also improved word reading; it did not make the model forget words.
+Fine-tuning on lines (64×512) also improved word reading; it did not make the model forget words. Likely reasons: less squeezing at 64×512 (42–49% of word test images are wider than 4:1), 80 more epochs with half of each batch on word data, and handwriting from 36 more writers.
 
 ### 7.2 Progress on the course line data (gold val, 194 lines, unseen writers)
 
@@ -288,23 +265,22 @@ Fine-tuning on lines (64×512) also improved word reading; it did not make the m
 | Run 2, no line training (zero-shot, 64×256) | 0.525 | – |
 | Line fine-tuning at **64×256**, 40 epochs | 0.341 | – |
 | Line fine-tuning at **64×512**, 40 epochs | 0.241 | – |
-| Line fine-tuning at 64×512, 80 epochs (`gold512_e80`) | 0.203 | 0.168 |
-| **+ 20k synthetic lines, 80 epochs (final)** | **0.181** | **0.153** |
+| **Line fine-tuning at 64×512, 80 epochs (final, `gold512_e80`)** | **0.203** | **0.168** |
+
+- Gold val, final model, beam 10: cluster CER 0.213, WER 0.389, exact match 20.6%.
 
 **Gold test** (217 lines, 6 writers seen neither in training nor in val):
 
-| Model | Decoding | CER | Cluster CER | WER | Exact match |
-|---|---|---|---|---|---|
-| Line model `gold512_e80` | greedy | 0.243 | 0.309 | – | 14.7% |
-| Line model `gold512_e80` | beam 10 | 0.195 | 0.255 | – | 14.7% |
-| **Final model `gold512_synth`** | **beam 10** | **0.168** | **0.224** | **0.413** | **18.4%** |
+| Final model | CER | Cluster CER | Exact match |
+|---|---|---|---|
+| greedy | 0.243 | 0.309 | 14.7% |
+| **beam 10** | **0.195** | **0.255** | **14.7%** |
 
-- WER was added after these models were scored, so only the final model has it (space-split WER: 0.721).
-- By legibility (final model): **clear** handwriting (186 lines) CER 0.166, WER 0.408, exact 20.4%; **partly unclear** (31 lines) CER 0.178, WER 0.447, exact 6.5%.
-- Gold val, final model: WER 0.359 with beam 10 vs 0.421 greedy (CER 0.153 vs 0.181).
-- Synthetic data improved gold test CER by **14%** relative (0.195 → 0.168), more than on val (−9%). The test score is a little higher than val (0.168 vs 0.153), as with the previous model (0.195 vs 0.168): different writers, and val was used for selection.
+- By legibility (beam 10): **clear** handwriting (186 lines) CER 0.194, exact 16.7%; **partly unclear** (31 lines) CER 0.196, exact 3.2%.
+- The beam search gain on val (−17%) carried over to test (−20%). Exact match did not change: beam search fixes characters inside lines that still contain other errors.
+- The test score is higher than val (0.195 vs 0.168): different writers, and val was used for selection.
 
-### 7.3 Effect of beam search (gold val, `gold512_e80`)
+### 7.3 Effect of beam search (gold val, final model)
 
 | Decoding | CER | Mean output length (reference 32.9) |
 |---|---|---|
@@ -320,7 +296,7 @@ Fine-tuning on lines (64×512) also improved word reading; it did not make the m
 | System | Test set | Result |
 |---|---|---|
 | CRNN-CTC (vattanac/khmer-ocr-crnn-ctc), 4M synthetic lines | SoyVitou test (same 307) | cluster CER 14.4% |
-| **Ours, final model, beam 10** | SoyVitou test (same 307) | **cluster CER 12.2%** (greedy: 14.1%) |
+| **Ours, final model, beam 10 (real data only)** | SoyVitou test (same 307) | **cluster CER 12.9%** (greedy: 15.2%) |
 | TrOCR (Soy et al. 2024) | SoyVitou | CER ~17% |
 | KTRWS / UKTR (arXiv 2608.30213), ~2.8M synthetic lines | a different SoyVitou split + KHT | CER ~6–9% (not directly comparable) |
 
@@ -333,35 +309,33 @@ We did not check whether the CRNN's 14.4% used a language model, so the comparis
 ### 8.1 Experiments that did not help
 | Experiment | Result | Why |
 |---|---|---|
-| **Text-only decoder pretraining** (`train_lm.py`, since removed; in git history at commit `217a6e8`): decoder trained on 30M characters of Wikipedia with a blank image and cross-attention frozen, then fine-tuned | **Stopped at epoch 20, no gain.** Language improved (next-character accuracy 29% → 47%), but image reading broke (val CER 0.525 → 0.888). Fine-tuning recovered most of it but stalled 0.02–0.03 behind the final model. | With only a blank image to look at, the layers after cross-attention learned to ignore the image. |
 | 64×256 input for full lines | val CER 0.341 vs 0.241 at 64×512 | Lines are ~7:1, so they were squeezed 2× horizontally. |
 | Beam search without length normalisation | beam 10 worse than beam 5 (0.195 vs 0.180) | Wider beams prefer shorter outputs, dropping characters. |
-| Pixel "consensus" check for bad fonts | rejected | Khmer consonants look too alike at 32×32, so even standard fonts failed it. |
 
 ### 8.2 Bugs found and fixed along the way (each could have silently corrupted results)
 - **Test leakage risk:** loading SoyVitou without explicit file names merges the test set into training.
 - **LaySopanha page grouping:** splitting the file name on the first `_` lumped 1,347 crops into one "page".
 - **`NA` label:** pandas read it as a missing value and crashed training.
-- **Synthetic lines with orphan vowel signs** (16% of the first set): fonts drew a dotted circle that was not in the label.
 - **Pause handler:** it never caught `KeyboardInterrupt` (not an `Exception` subclass), so pausing never saved a mid-epoch state. Fixed and tested.
+- **`predict.py` on folders:** with beam search it crashed on folders of more than 6 images (beam chunks of different lengths were joined into one tensor). Fixed and tested.
 
 ### 8.3 Where the model still fails
-- **Full lines from new writers:** about 1 character in 6 is wrong (gold test CER 0.168), and fewer than 1 line in 5 is perfect (18.4%).
-- **Numbers and ranges**, especially inside brackets, e.g. `(N - M million years)`. They were rare in the real training data; synthetic number lines helped but did not solve it.
+- **Full lines from new writers:** about 1 character in 5 is wrong (gold test CER 0.195), and about 1 line in 7 is perfect (14.7%).
+- **Numbers and ranges**, especially inside brackets, e.g. `(N - M million years)`. They are rare in the training data.
 - **Look-alike consonants:** `រ`/`ក`, `ធ`/`ឆ`, `ត`/`គ`.
 - **Spaces:** extra or missing spaces between phrases, and a dropped `។` at line ends.
 - **Ends of long lines:** words dropped near the right edge.
-- **Very unclear handwriting:** exact match on "partly unclear" test lines was only 6.5% (clear lines: 20.4%).
+- **Very unclear handwriting:** exact match on "partly unclear" test lines was only 3.2% (clear lines: 16.7%).
 - **Scope limits:**
   - It reads **one cropped line at a time**; there is no page layout analysis or line segmentation.
   - Lines longer than 80 characters cannot be output.
   - Characters outside the 184-character set (e.g. `•`, curly quotes) cannot be produced.
 - **The decoder is the weakest part:**
   - Beam search alone gave −17–20%, so its step-by-step choices are often unsure.
-  - Synthetic text gave another −9%, so it was starved of Khmer text.
+  - It has one layer and has seen only ~12k labelled images of Khmer text.
   - It has no separate language model.
 - **Evaluation limits:** gold val and test have only 194 and 217 lines (6 writers each), so differences under ~0.005 CER are within noise, and the true error on other writers could be a few points either way.
-- **Hardware limits:** 4 GB GPU, 15 GB RAM and heat on a laptop. One run was stopped for low RAM and one paused for overheating (both resumed). They ruled out larger models, wider inputs and millions of synthetic lines.
+- **Hardware limits:** 4 GB GPU, 15 GB RAM and heat on a laptop. The final run was paused once for overheating (and resumed). They ruled out larger models and wider inputs.
 
 ---
 
@@ -369,18 +343,16 @@ We did not check whether the CRNN's 14.4% used a language model, so the comparis
 
 In rough order of expected value for the effort:
 
-1. **More real handwritten lines:** the course dataset's silver tier (if released), or our own labelled samples. This is the most reliable gain, because synthetic text cannot teach handwriting style.
+1. **More real handwritten lines:** the course dataset's silver tier (if released), or our own labelled samples. This is the most reliable gain.
 2. **Pseudo-labelling:** run the model on unlabelled handwriting scans, keep confident lines, retrain on them.
-3. **Handwriting-style synthetic data:** only handwriting-like fonts, plus per-character wobble (size, slant, baseline, spacing).
-4. **Text pretraining done properly:** mix real image batches into the text-only stage, so the decoder keeps using the image while it learns Khmer.
-5. **A stronger decoder:**
+3. **A stronger decoder:**
    - 2–3 layers;
    - PARSeq's **refinement pass** (re-read each character with the whole predicted line as context);
    - **permutation language modelling** (PARSeq's training method, which learns from context on both sides).
-6. **Larger-scale synthetic pretraining** (hundreds of thousands to millions of lines) on stronger hardware.
-7. **Line segmentation** in front of the model, so it can read whole pages.
-8. **Extend the vocabulary** (`•`, curly quotes, `«»`) and recover the 35 dropped gold lines.
-9. **Bring the Colab notebook up to date** (64×512 input, synthetic data, beam search). It currently reflects run 2.
+4. **A Khmer language model** to rescore beam-search hypotheses.
+5. **Line segmentation** in front of the model, so it can read whole pages.
+6. **Extend the vocabulary** (`•`, curly quotes, `«»`) and recover the 35 dropped gold lines.
+7. **Bring the Colab notebook up to date** (64×512 input, line fine-tuning, beam search). It currently reflects run 2.
 
 ---
 
@@ -390,20 +362,19 @@ All paths are relative to the project root; commands are run from there. See the
 
 | File | Purpose |
 |---|---|
-| `src/train_local.py` | training and testing (all runs after run 1), pause/resume, line fine-tuning, synthetic mixing, beam search |
-| `src/make_synth.py` | synthetic line generator |
+| `src/train_local.py` | training and testing (all runs after run 1), pause/resume, line fine-tuning, beam search |
 | `src/predict.py` | read text from your own images: `python src/predict.py image.jpg` or `python src/predict.py folder/ --out results.csv` |
 | `src/app.py` | Gradio web demo: upload, webcam or draw (`python src/app.py`, add `--share` for a public link) |
 | `src/charset.txt` | the model's 184-character vocabulary |
 | `model/PARSeq/PARSeq.ipynb` | the course notebook (Parts 1 and 2) |
 | `progress.md` | the full decision log with every number |
-| `dataset/` | the datasets (not on GitHub): `khmer_ocr_dataset/`, `khmer_hw_ocr_v1.0_gold/`, `synth20k/` |
-| `model/PARSeq/runs/gold512_synth/best_hw_model.pt` | **the final model** (not on GitHub, 25 MB) |
+| `dataset/` | the datasets (not on GitHub): `khmer_ocr_dataset/`, `khmer_hw_ocr_v1.0_gold/` |
+| `model/PARSeq/runs/gold512_e80/best_hw_model.pt` | **the final model** (not on GitHub, 25 MB) |
 | `requirements.txt` | Python packages (install PyTorch with CUDA first) |
 
 Final training command:
 ```
-python src/train_local.py --data dataset/khmer_ocr_dataset --gold dataset/khmer_hw_ocr_v1.0_gold --synth dataset/synth20k     --init model/PARSeq/runs/run2/best_hw_model.pt --img-width 512 --lr-scale 0.3 --epochs 80 --workers 2     --out model/PARSeq/runs/gold512_synth
+python src/train_local.py --data dataset/khmer_ocr_dataset --gold dataset/khmer_hw_ocr_v1.0_gold --init model/PARSeq/runs/run2/best_hw_model.pt --img-width 512 --lr-scale 0.3 --epochs 80 --out model/PARSeq/runs/gold512_e80
 ```
 
 **Reference:** D. Bautista and R. Atienza, *Scene Text Recognition with Permuted Autoregressive Sequence Models* (PARSeq), ECCV 2022, arXiv:2207.06966.

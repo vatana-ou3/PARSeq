@@ -17,7 +17,7 @@ import train_local as T
 
 HERE = os.path.dirname(os.path.abspath(__file__))  # src/
 ROOT = os.path.dirname(HERE)
-FINAL_MODEL = os.path.join(ROOT, 'model', 'PARSeq', 'runs', 'gold512_synth', 'best_hw_model.pt')
+FINAL_MODEL = os.path.join(ROOT, 'model', 'PARSeq', 'runs', 'gold512_e80', 'best_hw_model.pt')
 IMAGE_TYPES = ('.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.webp')
 
 
@@ -65,9 +65,10 @@ def main():
         batch = torch.stack(imgs).to(device)
         with torch.inference_mode(), ctx:
             if args.beam == 1:
-                out = T.greedy_decode(model, batch, tok)
+                out = list(T.greedy_decode(model, batch, tok))
             else:
-                out = torch.cat([T.beam_decode(model, chunk, tok, args.beam, 1.0) for chunk in batch.split(max(1, 64 // args.beam))])
+                # chunks can decode to different lengths, so they are kept as separate rows instead of one tensor
+                out = [ids for chunk in batch.split(max(1, 64 // args.beam)) for ids in T.beam_decode(model, chunk, tok, args.beam, 1.0)]
         for p, ids in zip(batch_paths, out):
             text = T.ids_to_text(ids[1:].tolist(), tok)
             results.append((p, text))

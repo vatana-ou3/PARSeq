@@ -77,7 +77,7 @@ with gr.Blocks(title='Khmer Handwriting OCR') as demo:
     gr.Markdown(
         '# Khmer Handwriting OCR\n'
         'A PARSeq-style model (6.2M parameters) that reads **one line or word** of Khmer handwriting per image. '
-        'Gold val CER 0.153 on unseen writers, 0.095 / 0.071 on the SoyVitou / LaySopanha handwriting test sets.')
+        'CER 0.195 on handwritten lines from unseen writers, 0.101 / 0.079 on the SoyVitou / LaySopanha handwriting test sets.')
     with gr.Row():
         beam = gr.Slider(1, 10, value=10, step=1, label='Beam width', info='1 = greedy (fastest); 10 = most accurate')
     with gr.Tabs():
